@@ -1,0 +1,345 @@
+import { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Circle,
+  Clock,
+  Code2,
+  Play,
+  Rows3,
+} from 'lucide-react';
+import { SqlDataTable } from '../components/SqlDataTable';
+import { CURRICULUM } from '../data/curriculum';
+import { runQuery } from '../engine/sqlEngine';
+import { buildHash } from '../hooks/useHashRoute';
+import type { Difficulty, QueryResult } from '../types/curriculum';
+
+const DIFFICULTY_LABEL: Record<Difficulty, string> = {
+  basico: 'Básico',
+  intermedio: 'Intermedio',
+  avanzado: 'Avanzado',
+};
+
+interface InlineResult {
+  loading: boolean;
+  result?: QueryResult;
+  error?: string;
+}
+
+interface TheoryPageProps {
+  moduleId: string;
+  completedSet: Set<string>;
+  moduleProgress: Record<string, { completed: number; total: number }>;
+  onOpenExampleInPractice: (exerciseId: string, sql: string) => void;
+}
+
+export function TheoryPage({
+  moduleId,
+  completedSet,
+  moduleProgress,
+  onOpenExampleInPractice,
+}: TheoryPageProps) {
+  const modIndex = Math.max(
+    0,
+    CURRICULUM.findIndex((m) => m.id === moduleId)
+  );
+  const mod = CURRICULUM[modIndex];
+  const prevMod = modIndex > 0 ? CURRICULUM[modIndex - 1] : null;
+  const nextMod =
+    modIndex < CURRICULUM.length - 1 ? CURRICULUM[modIndex + 1] : null;
+
+  const [inlineResults, setInlineResults] = useState<
+    Record<string, InlineResult>
+  >({});
+
+  useEffect(() => {
+    setInlineResults({});
+  }, [mod.id]);
+
+  const handleRunInline = async (key: string, sql: string) => {
+    setInlineResults((prev) => ({
+      ...prev,
+      [key]: { loading: true },
+    }));
+    try {
+      const result = await runQuery(sql);
+      setInlineResults((prev) => ({
+        ...prev,
+        [key]: { loading: false, result },
+      }));
+    } catch (err) {
+      setInlineResults((prev) => ({
+        ...prev,
+        [key]: {
+          loading: false,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      }));
+    }
+  };
+
+  const firstExercise = mod.exercises[0];
+
+  return (
+    <div className="page-scroll">
+      <div className="theory-layout">
+        <aside className="theory-sidebar" aria-label="Módulos de teoría">
+          <div className="theory-sidebar-title">Módulos</div>
+          <nav className="theory-mod-list">
+            {CURRICULUM.map((item) => {
+              const isActive = item.id === mod.id;
+              const prog = moduleProgress[item.id] ?? {
+                completed: 0,
+                total: item.exercises.length,
+              };
+              const isDone = prog.completed === prog.total && prog.total > 0;
+              return (
+                <a
+                  key={item.id}
+                  href={buildHash({ page: 'teoria', moduleId: item.id })}
+                  className={`theory-mod-link ${isActive ? 'is-active' : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
+                >
+                  <span className="theory-mod-link-text">
+                    <span className="module-num">{item.number}.</span>{' '}
+                    {item.shortTitle}
+                  </span>
+                  <span
+                    className={`module-count ${isDone ? 'is-complete' : ''}`}
+                  >
+                    {prog.completed}/{prog.total}
+                  </span>
+                </a>
+              );
+            })}
+          </nav>
+        </aside>
+
+        <article className="theory-article">
+          <header className="theory-article-header">
+            <div className="exercise-meta-row">
+              <span className="module-crumb">
+                Módulo {mod.number} de {CURRICULUM.length} · Guía teórica
+              </span>
+              <span className={`diff-badge diff-${mod.difficulty}`}>
+                {DIFFICULTY_LABEL[mod.difficulty]}
+              </span>
+            </div>
+            <h1 className="theory-page-title">{mod.title}</h1>
+            <p className="theory-page-lead">{mod.summary}</p>
+            <div className="theory-header-cta">
+              <a
+                href={buildHash({
+                  page: 'practica',
+                  exerciseId: firstExercise.id,
+                })}
+                className="btn-primary btn-sm"
+              >
+                <Code2 size={15} />
+                <span>Practicar este módulo</span>
+                <ArrowRight size={14} />
+              </a>
+            </div>
+          </header>
+
+          <div className="theory-sections-stack">
+            {mod.theory.map((section, sIdx) => (
+              <section key={sIdx} className="theory-card-section">
+                <h2 className="theory-subheading-lg">{section.title}</h2>
+                {section.paragraphs.map((p, pIdx) => (
+                  <p key={pIdx} className="theory-paragraph-lg">
+                    {p}
+                  </p>
+                ))}
+                {section.syntaxNote && (
+                  <div className="syntax-box">
+                    <div className="syntax-box-label">Sintaxis</div>
+                    <pre className="code-block syntax-note">
+                      <code>{section.syntaxNote}</code>
+                    </pre>
+                  </div>
+                )}
+
+                {section.examples.length > 0 && (
+                  <div className="theory-examples-grid">
+                    {section.examples.map((ex, eIdx) => {
+                      const key = `${mod.id}-${sIdx}-${eIdx}`;
+                      const state = inlineResults[key];
+
+                      return (
+                        <div key={key} className="example-card interactive">
+                          <div className="example-card-header">
+                            <div>
+                              <div className="example-label">{ex.label}</div>
+                              <div className="example-desc">
+                                {ex.description}
+                              </div>
+                            </div>
+                            <div className="example-actions">
+                              <button
+                                type="button"
+                                className="btn-try-example"
+                                onClick={() => void handleRunInline(key, ex.sql)}
+                                disabled={state?.loading}
+                              >
+                                <Play size={12} />
+                                <span>
+                                  {state?.loading
+                                    ? 'Ejecutando...'
+                                    : 'Ejecutar aquí'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-secondary btn-xs"
+                                onClick={() =>
+                                  onOpenExampleInPractice(
+                                    firstExercise.id,
+                                    ex.sql
+                                  )
+                                }
+                              >
+                                <Code2 size={12} />
+                                <span>Abrir en Práctica</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <pre className="code-block compact">
+                            <code>{ex.sql}</code>
+                          </pre>
+
+                          {state?.error && (
+                            <div className="sql-error-box compact" role="alert">
+                              <AlertCircle size={16} />
+                              <pre className="sql-error-detail">
+                                {state.error}
+                              </pre>
+                            </div>
+                          )}
+
+                          {state?.result && (
+                            <div className="inline-result-box">
+                              <div className="inline-result-meta">
+                                <span className="metric-pill">
+                                  <Rows3 size={12} />
+                                  {state.result.columns.length === 0
+                                    ? `${state.result.rowsModified ?? 0} afectadas`
+                                    : `${state.result.rows.length} ${
+                                        state.result.rows.length === 1
+                                          ? 'fila'
+                                          : 'filas'
+                                      }`}
+                                </span>
+                                <span className="metric-pill">
+                                  <Clock size={12} />
+                                  {state.result.executionMs} ms
+                                </span>
+                              </div>
+                              <SqlDataTable
+                                result={state.result}
+                                caption={`Resultado del ejemplo: ${ex.label}`}
+                                maxHeight="280px"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+
+          <section className="theory-exercises-box">
+            <div className="theory-exercises-header">
+              <h2 className="theory-subheading">
+                Ejercicios de este módulo
+              </h2>
+              <span className="module-crumb">
+                {mod.exercises.filter((e) => completedSet.has(e.id)).length} /{' '}
+                {mod.exercises.length} resueltos
+              </span>
+            </div>
+            <div className="theory-ex-grid">
+              {mod.exercises.map((ex) => {
+                const done = completedSet.has(ex.id);
+                return (
+                  <a
+                    key={ex.id}
+                    href={buildHash({ page: 'practica', exerciseId: ex.id })}
+                    className={`theory-ex-card ${done ? 'is-done' : ''}`}
+                  >
+                    <div className="theory-ex-card-left">
+                      {done ? (
+                        <CheckCircle2
+                          size={16}
+                          className="ex-status-icon done"
+                        />
+                      ) : (
+                        <Circle
+                          size={15}
+                          className="ex-status-icon pending"
+                        />
+                      )}
+                      <div>
+                        <div className="theory-ex-title">
+                          {ex.order}. {ex.title}
+                        </div>
+                        <div className="theory-ex-note">
+                          {ex.expectedNote}
+                        </div>
+                      </div>
+                    </div>
+                    <ArrowRight size={15} className="theory-ex-arrow" />
+                  </a>
+                );
+              })}
+            </div>
+          </section>
+
+          <footer className="theory-footer-nav">
+            {prevMod ? (
+              <a
+                href={buildHash({ page: 'teoria', moduleId: prevMod.id })}
+                className="btn-secondary"
+              >
+                <ArrowLeft size={15} />
+                <span>
+                  {prevMod.number}. {prevMod.shortTitle}
+                </span>
+              </a>
+            ) : (
+              <span />
+            )}
+            {nextMod ? (
+              <a
+                href={buildHash({ page: 'teoria', moduleId: nextMod.id })}
+                className="btn-secondary"
+              >
+                <span>
+                  {nextMod.number}. {nextMod.shortTitle}
+                </span>
+                <ArrowRight size={15} />
+              </a>
+            ) : (
+              <a
+                href={buildHash({
+                  page: 'practica',
+                  exerciseId: firstExercise.id,
+                })}
+                className="btn-primary btn-sm"
+              >
+                <span>Ir a la práctica</span>
+                <ArrowRight size={15} />
+              </a>
+            )}
+          </footer>
+        </article>
+      </div>
+    </div>
+  );
+}

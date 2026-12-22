@@ -1,28 +1,33 @@
 import { useEffect, useRef } from 'react';
 import {
+  BookOpen,
+  Code2,
   Database,
+  Map,
   Moon,
-  PanelLeft,
   RotateCcw,
   Sun,
 } from 'lucide-react';
+import { buildHash, type AppRoute } from '../hooks/useHashRoute';
 
 interface HeaderProps {
+  route: AppRoute;
+  activeModuleId: string;
+  currentExerciseId: string;
   completedCount: number;
   totalCount: number;
   theme: 'dark' | 'light';
-  sidebarOpen: boolean;
-  onToggleSidebar: () => void;
   onToggleTheme: () => void;
   onResetAllProgress: () => void;
 }
 
 export function Header({
+  route,
+  activeModuleId,
+  currentExerciseId,
   completedCount,
   totalCount,
   theme,
-  sidebarOpen,
-  onToggleSidebar,
   onToggleTheme,
   onResetAllProgress,
 }: HeaderProps) {
@@ -50,24 +55,46 @@ export function Header({
     dialogRef.current?.showModal();
   };
 
+  const navItems: {
+    page: AppRoute['page'];
+    label: string;
+    href: string;
+    icon: typeof Map;
+  }[] = [
+    {
+      page: 'ruta',
+      label: 'Ruta',
+      href: buildHash({ page: 'ruta' }),
+      icon: Map,
+    },
+    {
+      page: 'teoria',
+      label: 'Teoría',
+      href: buildHash({ page: 'teoria', moduleId: activeModuleId }),
+      icon: BookOpen,
+    },
+    {
+      page: 'practica',
+      label: 'Práctica',
+      href: buildHash({ page: 'practica', exerciseId: currentExerciseId }),
+      icon: Code2,
+    },
+    {
+      page: 'esquema',
+      label: 'Esquema BD',
+      href: buildHash({
+        page: 'esquema',
+        tableName: route.page === 'esquema' ? route.tableName : 'productos',
+      }),
+      icon: Database,
+    },
+  ];
+
   return (
     <>
       <header className="app-header">
-        <div className="header-left">
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onToggleSidebar}
-            aria-label={
-              sidebarOpen ? 'Ocultar lista de módulos' : 'Mostrar lista de módulos'
-            }
-            aria-expanded={sidebarOpen}
-            title={sidebarOpen ? 'Ocultar módulos' : 'Mostrar módulos'}
-          >
-            <PanelLeft size={18} />
-          </button>
-
-          <div className="brand">
+        <div className="header-brand-group">
+          <a href={buildHash({ page: 'ruta' })} className="brand">
             <span className="brand-icon" aria-hidden="true">
               <Database size={18} />
             </span>
@@ -75,32 +102,50 @@ export function Header({
               <span className="brand-name">SQL Studio</span>
               <span className="brand-tag">SQLite interactivo</span>
             </div>
-          </div>
+          </a>
         </div>
 
-        <div className="header-center" aria-label="Progreso total del curso">
-          <div className="progress-meta">
-            <span className="progress-label">Progreso</span>
-            <span className="progress-count">
-              {completedCount} / {totalCount} ({progressPct}%)
-            </span>
-          </div>
-          <div
-            className="progress-track"
-            role="progressbar"
-            aria-valuenow={completedCount}
-            aria-valuemin={0}
-            aria-valuemax={totalCount}
-            aria-label={`${completedCount} de ${totalCount} ejercicios completados`}
-          >
-            <div
-              className="progress-fill"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        </div>
+        <nav className="main-nav" aria-label="Secciones principales">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = route.page === item.page;
+            return (
+              <a
+                key={item.page}
+                href={item.href}
+                className={`main-nav-link ${isActive ? 'is-active' : ''}`}
+                aria-current={isActive ? 'page' : undefined}
+              >
+                <Icon size={15} aria-hidden="true" />
+                <span>{item.label}</span>
+              </a>
+            );
+          })}
+        </nav>
 
         <div className="header-right">
+          <div
+            className="header-progress-chip"
+            aria-label={`${completedCount} de ${totalCount} ejercicios completados`}
+            title={`Progreso: ${completedCount} de ${totalCount} (${progressPct}%)`}
+          >
+            <span className="header-progress-text">
+              {completedCount}/{totalCount}
+            </span>
+            <div
+              className="progress-track compact"
+              role="progressbar"
+              aria-valuenow={completedCount}
+              aria-valuemin={0}
+              aria-valuemax={totalCount}
+            >
+              <div
+                className="progress-fill"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+
           <button
             type="button"
             className="icon-btn"

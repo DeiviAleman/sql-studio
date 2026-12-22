@@ -15,7 +15,7 @@ interface SidebarProps {
   completedSet: Set<string>;
   moduleProgress: Record<string, { completed: number; total: number }>;
   onSelectExercise: (exerciseId: string) => void;
-  onCloseMobile: () => void;
+  onClose: () => void;
 }
 
 export function Sidebar({
@@ -24,7 +24,7 @@ export function Sidebar({
   completedSet,
   moduleProgress,
   onSelectExercise,
-  onCloseMobile,
+  onClose,
 }: SidebarProps) {
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(CURRICULUM.map((m) => [m.id, true]))
@@ -46,7 +46,7 @@ export function Sidebar({
       <div
         className="sidebar-backdrop"
         aria-hidden="true"
-        onClick={onCloseMobile}
+        onClick={onClose}
       />
       <aside className="app-sidebar" aria-label="Currículo de módulos SQL">
         <div className="sidebar-header">
@@ -54,7 +54,7 @@ export function Sidebar({
           <button
             type="button"
             className="icon-btn sidebar-close-btn"
-            onClick={onCloseMobile}
+            onClick={onClose}
             aria-label="Cerrar menú de módulos"
           >
             <X size={16} />
@@ -118,7 +118,12 @@ export function Sidebar({
                             aria-current={active ? 'page' : undefined}
                             onClick={() => {
                               onSelectExercise(ex.id);
-                              onCloseMobile();
+                              if (
+                                typeof window !== 'undefined' &&
+                                window.innerWidth < 1024
+                              ) {
+                                onClose();
+                              }
                             }}
                           >
                             {done ? (

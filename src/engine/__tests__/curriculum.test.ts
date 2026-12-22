@@ -41,12 +41,12 @@ describe('Base de datos unificada (SEED_SQL)', () => {
   });
 });
 
-describe('Currículo completo (7 módulos, 28 ejercicios)', () => {
-  it('contiene exactamente 7 módulos y 28 ejercicios con IDs únicos', () => {
-    expect(CURRICULUM.length).toBe(7);
-    expect(ALL_EXERCISES.length).toBe(28);
+describe('Currículo completo (8 módulos, 34 ejercicios)', () => {
+  it('contiene exactamente 8 módulos y 34 ejercicios con IDs únicos', () => {
+    expect(CURRICULUM.length).toBe(8);
+    expect(ALL_EXERCISES.length).toBe(34);
     const ids = new Set(ALL_EXERCISES.map((ex) => ex.id));
-    expect(ids.size).toBe(28);
+    expect(ids.size).toBe(34);
   });
 
   for (const exercise of ALL_EXERCISES) {
@@ -168,5 +168,39 @@ describe('Casos borde del validador SQL', () => {
     const result = await evaluateExercise(ex1, 'SELEC * FORM clientes;');
     expect(result.passed).toBe(false);
     expect(result.error).toBeDefined();
+  });
+
+  it('exige LAG() en el ejercicio de crecimiento mensual (ex-30)', async () => {
+    const ex30 = getExerciseById('ex-30')!;
+    const withoutLag = `
+      WITH ventas_mensuales AS (
+        SELECT
+          strftime('%Y-%m', fecha) AS mes,
+          ROUND(SUM(total), 2) AS ventas_mes
+        FROM pedidos
+        WHERE estado != 'cancelado'
+        GROUP BY strftime('%Y-%m', fecha)
+      )
+      SELECT
+        v1.mes,
+        v1.ventas_mes,
+        v2.ventas_mes AS ventas_mes_anterior,
+        ROUND((v1.ventas_mes - v2.ventas_mes) * 100.0 / v2.ventas_mes, 2) AS variacion_pct
+      FROM ventas_mensuales v1
+      LEFT JOIN ventas_mensuales v2
+        ON strftime('%Y-%m', date(v1.mes || '-01', '-1 month')) = v2.mes
+      ORDER BY v1.mes ASC;
+    `;
+    const result = await evaluateExercise(ex30, withoutLag);
+    expect(result.passed).toBe(false);
+    expect(result.message).toMatch(/LAG/i);
+  });
+
+  it('encuentra al menos un par válido de productos en Market Basket (ex-34)', async () => {
+    const ex34 = getExerciseById('ex-34')!;
+    const result = await evaluateExercise(ex34, ex34.solutionSql);
+    expect(result.passed).toBe(true);
+    expect(result.userResult?.rows.length).toBeGreaterThanOrEqual(1);
+    expect(Number(result.userResult?.rows[0][2])).toBeGreaterThanOrEqual(2);
   });
 });

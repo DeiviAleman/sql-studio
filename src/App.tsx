@@ -1,18 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  ALL_EXERCISES,
-  getExerciseById,
-  getModuleForExercise,
-} from './data/curriculum';
-import { previewTable, runQuery } from './engine/sqlEngine';
-import { evaluateExercise } from './engine/validator';
+import { CURRICULUM, getModuleForExercise } from './data/curriculum';
+import { useHashRoute } from './hooks/useHashRoute';
 import { useProgress } from './hooks/useProgress';
 import { Header } from './components/Header';
-import { Sidebar } from './components/Sidebar';
-import { LeftPanel, type LeftTab } from './components/LeftPanel';
-import { SqlEditor } from './components/SqlEditor';
-import { ResultsPane } from './components/ResultsPane';
-import type { QueryResult, ValidationResult } from './types/curriculum';
+import { HomePage } from './pages/HomePage';
+import { PracticePage } from './pages/PracticePage';
+import { SchemaPage } from './pages/SchemaPage';
+import { TheoryPage } from './pages/TheoryPage';
 
 export function App() {
   const {
@@ -29,228 +23,106 @@ export function App() {
     resetAllProgress,
   } = useProgress();
 
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  const { route, navigate } = useHashRoute(state.currentExerciseId);
+  const [pendingExampleSql, setPendingExampleSql] = useState<string | null>(
+    null
   );
-  const [activeTab, setActiveTab] = useState<LeftTab>('ejercicio');
-  const [editorValue, setEditorValue] = useState<string>('');
-  const [queryResult, setQueryResult] = useState<QueryResult | null>(null);
-  const [validation, setValidation] = useState<ValidationResult | null>(null);
-  const [sqlError, setSqlError] = useState<string | null>(null);
-  const [statusLabel, setStatusLabel] = useState<string | null>(null);
-  const [isRunning, setIsRunning] = useState(false);
 
-  const exercise =
-    getExerciseById(state.currentExerciseId) ?? ALL_EXERCISES[0];
-  const module = getModuleForExercise(exercise.id)!;
-  const exerciseIndex = ALL_EXERCISES.findIndex((ex) => ex.id === exercise.id);
-
-  // Sync editor & clear transient results whenever exercise changes
+  // Sync last opened exercise into persisted state when visiting Practice
   useEffect(() => {
-    const saved = state.drafts[exercise.id];
-    setEditorValue(saved !== undefined ? saved : exercise.starterSql);
-    setQueryResult(null);
-    setValidation(null);
-    setSqlError(null);
-    setStatusLabel(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exercise.id]);
-
-  const handleEditorChange = useCallback(
-    (nextVal: string) => {
-      setEditorValue(nextVal);
-      saveDraft(exercise.id, nextVal);
-    },
-    [exercise.id, saveDraft]
-  );
-
-  const handleRun = useCallback(async (sqlText: string) => {
-    setIsRunning(true);
-    setValidation(null);
-    setSqlError(null);
-    setStatusLabel('Resultado de consulta');
-    try {
-      const res = await runQuery(sqlText);
-      setQueryResult(res);
-    } catch (err) {
-      setQueryResult(null);
-      setSqlError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsRunning(false);
+    if (route.page === 'practica' && route.exerciseId !== state.currentExerciseId) {
+      setCurrentExerciseId(route.exerciseId);
     }
+  }, [route, setCurrentExerciseId, state.currentExerciseId]);
+
+  const activeModuleId =
+    route.page === 'teoria'
+      ? route.moduleId
+      : route.page === 'practica'
+      ? getModuleForExercise(route.exerciseId)?.id ?? CURRICULUM[0].id
+      : getModuleForExercise(state.currentExerciseId)?.id ?? CURRICULUM[0].id;
+
+  const handleOpenExampleInPractice = useCallback(
+    (exerciseId: string, sql: string) => {
+      setPendingExampleSql(sql);
+      setCurrentExerciseId(exerciseId);
+      navigate({ page: 'practica', exerciseId });
+    },
+    [navigate, setCurrentExerciseId]
+  );
+
+  const handleConsumePendingExample = useCallback(() => {
+    setPendingExampleSql(null);
   }, []);
-
-  const handleValidate = useCallback(
-    async (sqlText: string) => {
-      setIsRunning(true);
-      setSqlError(null);
-      setStatusLabel(
-        exercise.kind === 'dml' ? 'Estado de tabla tras DML' : 'Tu resultado'
-      );
-      try {
-        const res = await evaluateExercise(exercise, sqlText);
-        setValidation(res);
-        setQueryResult(res.userResult ?? null);
-        if (res.error) {
-          setSqlError(res.error);
-        }
-        if (res.passed) {
-          markCompleted(exercise.id);
-        }
-      } catch (err) {
-        setValidation(null);
-        setQueryResult(null);
-        setSqlError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setIsRunning(false);
-      }
-    },
-    [exercise, markCompleted]
-  );
-
-  const handleTryExample = useCallback(
-    (sqlText: string) => {
-      setEditorValue(sqlText);
-      saveDraft(exercise.id, sqlText);
-      void handleRun(sqlText);
-    },
-    [exercise.id, handleRun, saveDraft]
-  );
-
-  const handleLoadSolution = useCallback(
-    (sqlText: string) => {
-      setEditorValue(sqlText);
-      saveDraft(exercise.id, sqlText);
-      setValidation(null);
-      setSqlError(null);
-    },
-    [exercise.id, saveDraft]
-  );
-
-  const handlePreviewTable = useCallback(async (tableName: string) => {
-    setIsRunning(true);
-    setValidation(null);
-    setSqlError(null);
-    setStatusLabel(`Vista previa: ${tableName}`);
-    try {
-      const res = await previewTable(tableName, 20);
-      setQueryResult(res);
-    } catch (err) {
-      setQueryResult(null);
-      setSqlError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsRunning(false);
-    }
-  }, []);
-
-  const handleResetDraft = useCallback(() => {
-    resetDraft(exercise.id);
-    setEditorValue(exercise.starterSql);
-    setValidation(null);
-    setSqlError(null);
-    setQueryResult(null);
-    setStatusLabel(null);
-  }, [exercise.id, exercise.starterSql, resetDraft]);
 
   const handleSelectExercise = useCallback(
-    (nextId: string) => {
-      setCurrentExerciseId(nextId);
-      setActiveTab('ejercicio');
+    (exerciseId: string) => {
+      setCurrentExerciseId(exerciseId);
+      navigate({ page: 'practica', exerciseId });
     },
-    [setCurrentExerciseId]
+    [navigate, setCurrentExerciseId]
   );
 
-  const handlePrevExercise = useCallback(() => {
-    if (exerciseIndex > 0) {
-      setCurrentExerciseId(ALL_EXERCISES[exerciseIndex - 1].id);
-      setActiveTab('ejercicio');
-    }
-  }, [exerciseIndex, setCurrentExerciseId]);
-
-  const handleNextExercise = useCallback(() => {
-    if (exerciseIndex < ALL_EXERCISES.length - 1) {
-      setCurrentExerciseId(ALL_EXERCISES[exerciseIndex + 1].id);
-      setActiveTab('ejercicio');
-    }
-  }, [exerciseIndex, setCurrentExerciseId]);
-
-  const handleCloseMobileSidebar = useCallback(() => {
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-      setSidebarOpen(false);
-    }
-  }, []);
-
   const handleResetAll = useCallback(() => {
+    setPendingExampleSql(null);
     resetAllProgress();
-    setEditorValue(ALL_EXERCISES[0].starterSql);
-    setQueryResult(null);
-    setValidation(null);
-    setSqlError(null);
-    setStatusLabel(null);
-    setActiveTab('ejercicio');
   }, [resetAllProgress]);
 
   return (
     <div className="app-shell">
       <Header
+        route={route}
+        activeModuleId={activeModuleId}
+        currentExerciseId={state.currentExerciseId}
         completedCount={completedCount}
         totalCount={totalCount}
         theme={state.theme}
-        sidebarOpen={sidebarOpen}
-        onToggleSidebar={() => setSidebarOpen((o) => !o)}
         onToggleTheme={toggleTheme}
         onResetAllProgress={handleResetAll}
       />
 
-      <main className="app-workspace">
-        <Sidebar
-          open={sidebarOpen}
-          currentExerciseId={exercise.id}
-          completedSet={completedSet}
-          moduleProgress={moduleProgress}
-          onSelectExercise={handleSelectExercise}
-          onCloseMobile={handleCloseMobileSidebar}
-        />
-
-        <div className="split-workspace">
-          <LeftPanel
-            activeTab={activeTab}
-            onTabChange={setActiveTab}
-            module={module}
-            exercise={exercise}
-            exerciseIndex={exerciseIndex}
-            totalExercises={ALL_EXERCISES.length}
-            isCompleted={completedSet.has(exercise.id)}
-            onPrevExercise={handlePrevExercise}
-            onNextExercise={handleNextExercise}
-            onTryExample={handleTryExample}
-            onLoadSolution={handleLoadSolution}
-            onPreviewTable={handlePreviewTable}
+      <main className="app-main">
+        {route.page === 'ruta' && (
+          <HomePage
+            completedSet={completedSet}
+            completedCount={completedCount}
+            totalCount={totalCount}
+            moduleProgress={moduleProgress}
+            currentExerciseId={state.currentExerciseId}
           />
+        )}
 
-          <div className="right-panel">
-            <SqlEditor
-              value={editorValue}
-              theme={state.theme}
-              isRunning={isRunning}
-              onChange={handleEditorChange}
-              onRun={handleRun}
-              onValidate={handleValidate}
-              onResetDraft={handleResetDraft}
-            />
+        {route.page === 'teoria' && (
+          <TheoryPage
+            moduleId={route.moduleId}
+            completedSet={completedSet}
+            moduleProgress={moduleProgress}
+            onOpenExampleInPractice={handleOpenExampleInPractice}
+          />
+        )}
 
-            <ResultsPane
-              queryResult={queryResult}
-              validation={validation}
-              error={sqlError}
-              statusLabel={statusLabel}
-              hasNextExercise={exerciseIndex < ALL_EXERCISES.length - 1}
-              onNextExercise={handleNextExercise}
-            />
-          </div>
-        </div>
+        {route.page === 'practica' && (
+          <PracticePage
+            exerciseId={route.exerciseId}
+            drafts={state.drafts}
+            completedSet={completedSet}
+            moduleProgress={moduleProgress}
+            theme={state.theme}
+            pendingExampleSql={pendingExampleSql}
+            onConsumePendingExample={handleConsumePendingExample}
+            onSaveDraft={saveDraft}
+            onResetDraft={resetDraft}
+            onMarkCompleted={markCompleted}
+            onSelectExercise={handleSelectExercise}
+          />
+        )}
+
+        {route.page === 'esquema' && (
+          <SchemaPage selectedTable={route.tableName} />
+        )}
       </main>
     </div>
   );
 }
+
 export default App;

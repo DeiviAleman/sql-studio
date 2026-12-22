@@ -1194,6 +1194,310 @@ WHERE calificacion = 1;`,
       },
     ],
   },
+
+  // =========================================================================
+  // MÓDULO 8 — AVANZADO: Entrevistas Técnicas SQL
+  // =========================================================================
+  {
+    id: 'mod-8-entrevistas',
+    number: 8,
+    title: 'Entrevistas Técnicas SQL',
+    shortTitle: 'Entrevistas Técnicas',
+    difficulty: 'avanzado',
+    summary:
+      'Prepárate para pruebas técnicas reales: Top-N por grupo, variación mensual con LAG, participación porcentual, pivotes condicionales, retención y análisis de cesta.',
+    theory: [
+      {
+        title: 'Estrategia de entrevista y patrones de ventana',
+        paragraphs: [
+          'En una entrevista técnica conviene dividir el problema en pasos legibles usando CTEs (WITH), explicar en voz alta el grano de cada tabla (una fila por pedido, por producto, etc.) y cuidar los casos borde: empates, valores NULL y división entera.',
+          'Al calcular rankings por grupo, distingue ROW_NUMBER() (numera sin empates), RANK() (deja huecos tras un empate) y DENSE_RANK() (conserva empates sin dejar huecos). Para porcentajes en SQLite, multiplica por 100.0 (no por 100) para evitar división entera. Con LAG() puedes comparar cada fila con la anterior dentro de una partición.',
+        ],
+        syntaxNote:
+          'WITH ranking AS (\n  SELECT departamento, nombre, salario,\n    DENSE_RANK() OVER (\n      PARTITION BY departamento\n      ORDER BY salario DESC\n    ) AS rk\n  FROM empleados\n)\nSELECT * FROM ranking WHERE rk <= 2;',
+        examples: [
+          {
+            label: 'Top 2 productos más caros por categoría',
+            description: 'Patrón Top-N por grupo con CTE y DENSE_RANK().',
+            sql: 'WITH ranking_cat AS (\n  SELECT\n    c.nombre AS categoria,\n    p.nombre AS producto,\n    p.precio,\n    DENSE_RANK() OVER (\n      PARTITION BY p.categoria_id\n      ORDER BY p.precio DESC\n    ) AS rk\n  FROM productos p\n  INNER JOIN categorias c ON p.categoria_id = c.id\n)\nSELECT categoria, producto, precio, rk\nFROM ranking_cat\nWHERE rk <= 2\nORDER BY categoria ASC, rk ASC, producto ASC;',
+          },
+          {
+            label: 'Comparar cada pedido con el anterior del cliente',
+            description: 'Usa LAG() particionado por cliente y ordenado por fecha.',
+            sql: "SELECT\n  c.nombre AS cliente,\n  p.fecha,\n  p.total,\n  LAG(p.total) OVER (\n    PARTITION BY p.cliente_id\n    ORDER BY p.fecha ASC, p.id ASC\n  ) AS total_anterior\nFROM pedidos p\nINNER JOIN clientes c ON p.cliente_id = c.id\nWHERE p.estado != 'cancelado'\nORDER BY c.nombre ASC, p.fecha ASC;",
+          },
+        ],
+      },
+      {
+        title: 'Pivotes condicionales, fechas con julianday y pares',
+        paragraphs: [
+          'SQLite no incluye PIVOT nativo, pero en entrevistas se resuelve siempre con agregación condicional: SUM(CASE WHEN condicion THEN 1 ELSE 0 END). Cuando uses LEFT JOIN para conservar grupos sin actividad, coloca las condiciones sobre la tabla derecha dentro del CASE (o del ON), nunca en el WHERE, para no descartar los ceros.',
+          'Para calcular días entre dos fechas ISO (YYYY-MM-DD) usa julianday(fecha_b) - julianday(fecha_a). Para encontrar pares de elementos comprados juntos sin duplicar ni reflejar (A, B) y (B, A), haz un Self-Join con a.producto_id < b.producto_id.',
+        ],
+        syntaxNote:
+          "SELECT categoria_id,\n  SUM(CASE WHEN activo = 1 THEN 1 ELSE 0 END) AS activos,\n  SUM(CASE WHEN activo = 0 THEN 1 ELSE 0 END) AS inactivos\nFROM productos\nGROUP BY categoria_id;",
+        examples: [
+          {
+            label: 'Resumen pivote de productos activos vs inactivos',
+            description: 'Transforma estados en columnas usando SUM(CASE WHEN ...).',
+            sql: 'SELECT\n  c.nombre AS categoria,\n  SUM(CASE WHEN p.activo = 1 THEN 1 ELSE 0 END) AS activos,\n  SUM(CASE WHEN p.activo = 0 THEN 1 ELSE 0 END) AS inactivos\nFROM categorias c\nLEFT JOIN productos p ON c.id = p.categoria_id\nGROUP BY c.id, c.nombre\nORDER BY c.nombre ASC;',
+          },
+          {
+            label: 'Días hasta el primer pedido de cada cliente',
+            description: 'Calcula diferencias de fechas en SQLite usando julianday().',
+            sql: "SELECT\n  c.nombre AS cliente,\n  c.fecha_registro,\n  MIN(p.fecha) AS primer_pedido,\n  CAST(julianday(MIN(p.fecha)) - julianday(c.fecha_registro) AS INTEGER) AS dias_hasta_compra\nFROM clientes c\nINNER JOIN pedidos p ON c.id = p.cliente_id\nWHERE p.estado != 'cancelado'\nGROUP BY c.id, c.nombre, c.fecha_registro\nORDER BY dias_hasta_compra ASC;",
+          },
+        ],
+      },
+    ],
+    exercises: [
+      {
+        id: 'ex-29',
+        moduleId: 'mod-8-entrevistas',
+        order: 29,
+        title: 'Top 2 salarios por departamento',
+        difficulty: 'avanzado',
+        kind: 'select',
+        prompt:
+          'Clásico de entrevista (estilo LeetCode #185): usa una CTE (WITH) y DENSE_RANK() OVER (PARTITION BY departamento ORDER BY salario DESC) para obtener los 2 salarios más altos de cada departamento (incluyendo posibles empates con ranking <= 2). Muestra: departamento, nombre, salario y ranking. Ordena por departamento ASC, ranking ASC y nombre ASC.',
+        expectedNote:
+          'Columnas exactas: departamento, nombre, salario, ranking · Requiere WITH y DENSE_RANK() OVER · Orden: departamento ASC, ranking ASC, nombre ASC',
+        relevantTables: ['empleados'],
+        starterSql: '-- Paso 1: rankea salarios por departamento con DENSE_RANK()\n-- Paso 2: filtra WHERE ranking <= 2\n',
+        solutionSql: `WITH ranking_salarios AS (
+  SELECT
+    departamento,
+    nombre,
+    salario,
+    DENSE_RANK() OVER (
+      PARTITION BY departamento
+      ORDER BY salario DESC
+    ) AS ranking
+  FROM empleados
+)
+SELECT departamento, nombre, salario, ranking
+FROM ranking_salarios
+WHERE ranking <= 2
+ORDER BY departamento ASC, ranking ASC, nombre ASC;`,
+        orderMatters: true,
+        checkColumnNames: true,
+        requiredPatterns: [
+          { pattern: '\\bWITH\\b', label: 'una CTE con WITH' },
+          { pattern: '\\bDENSE_RANK\\s*\\(', label: 'DENSE_RANK()' },
+          { pattern: '\\bOVER\\s*\\(', label: 'OVER (...)' },
+        ],
+        hints: [
+          'En la CTE define DENSE_RANK() OVER (PARTITION BY departamento ORDER BY salario DESC) AS ranking.',
+          'En el SELECT externo filtra WHERE ranking <= 2.',
+          'Ordena por departamento ASC, ranking ASC, nombre ASC.',
+        ],
+      },
+      {
+        id: 'ex-30',
+        moduleId: 'mod-8-entrevistas',
+        order: 30,
+        title: 'Crecimiento de ventas mes a mes (MoM %)',
+        difficulty: 'avanzado',
+        kind: 'select',
+        prompt:
+          'Para los pedidos no cancelados (estado != "cancelado"), calcula las ventas totales de cada mes (mes con strftime(\'%Y-%m\', fecha), ventas_mes redondeado a 2 decimales), el valor del mes anterior usando LAG(ventas_mes) OVER (ORDER BY mes) como ventas_mes_anterior, y la variación porcentual MoM redondeada a 2 decimales: ROUND((ventas_mes - ventas_mes_anterior) * 100.0 / ventas_mes_anterior, 2) AS variacion_pct. Ordena por mes ASC.',
+        expectedNote:
+          'Columnas exactas: mes, ventas_mes, ventas_mes_anterior, variacion_pct · Requiere LAG() OVER · Orden: mes ASC',
+        relevantTables: ['pedidos'],
+        starterSql: '-- Paso 1: agrupa ventas mensuales en una CTE\n-- Paso 2: calcula ventas_mes_anterior con LAG() en otra CTE o subconsulta\n',
+        solutionSql: `WITH ventas_mensuales AS (
+  SELECT
+    strftime('%Y-%m', fecha) AS mes,
+    ROUND(SUM(total), 2) AS ventas_mes
+  FROM pedidos
+  WHERE estado != 'cancelado'
+  GROUP BY strftime('%Y-%m', fecha)
+),
+con_anterior AS (
+  SELECT
+    mes,
+    ventas_mes,
+    LAG(ventas_mes) OVER (ORDER BY mes ASC) AS ventas_mes_anterior
+  FROM ventas_mensuales
+)
+SELECT
+  mes,
+  ventas_mes,
+  ventas_mes_anterior,
+  ROUND((ventas_mes - ventas_mes_anterior) * 100.0 / ventas_mes_anterior, 2) AS variacion_pct
+FROM con_anterior
+ORDER BY mes ASC;`,
+        orderMatters: true,
+        checkColumnNames: true,
+        requiredPatterns: [
+          { pattern: '\\bLAG\\s*\\(', label: 'LAG()' },
+          { pattern: '\\bOVER\\s*\\(', label: 'OVER (...)' },
+        ],
+        hints: [
+          'En una primera CTE obtén mes y ventas_mes filtrando WHERE estado != \'cancelado\'.',
+          'En una segunda CTE añade LAG(ventas_mes) OVER (ORDER BY mes ASC) AS ventas_mes_anterior.',
+          'Multiplica por 100.0 (no 100) al calcular variacion_pct; en el primer mes quedará NULL automáticamente.',
+        ],
+      },
+      {
+        id: 'ex-31',
+        moduleId: 'mod-8-entrevistas',
+        order: 31,
+        title: 'Participación porcentual por categoría (% del total)',
+        difficulty: 'avanzado',
+        kind: 'select',
+        prompt:
+          'Usando solo pedidos no cancelados (estado != "cancelado"), une detalle_pedidos, pedidos, productos y categorias para calcular los ingresos de cada categoría (ROUND(SUM(dp.cantidad * dp.precio_unitario), 2) AS ingresos) y su peso sobre el total usando SUM(ingresos) OVER () (ROUND(ingresos * 100.0 / SUM(ingresos) OVER (), 2) AS porcentaje_total). Muestra: categoria, ingresos y porcentaje_total. Ordena por ingresos DESC y categoria ASC.',
+        expectedNote:
+          'Columnas exactas: categoria, ingresos, porcentaje_total · Requiere OVER (...) · Orden: ingresos DESC, categoria ASC',
+        relevantTables: ['detalle_pedidos', 'pedidos', 'productos', 'categorias'],
+        starterSql: '-- Paso 1: suma ingresos por categoría en una CTE\n-- Paso 2: divide entre SUM(ingresos) OVER ()\n',
+        solutionSql: `WITH ingresos_categoria AS (
+  SELECT
+    c.nombre AS categoria,
+    ROUND(SUM(dp.cantidad * dp.precio_unitario), 2) AS ingresos
+  FROM detalle_pedidos dp
+  INNER JOIN pedidos p ON dp.pedido_id = p.id
+  INNER JOIN productos pr ON dp.producto_id = pr.id
+  INNER JOIN categorias c ON pr.categoria_id = c.id
+  WHERE p.estado != 'cancelado'
+  GROUP BY c.id, c.nombre
+)
+SELECT
+  categoria,
+  ingresos,
+  ROUND(ingresos * 100.0 / SUM(ingresos) OVER (), 2) AS porcentaje_total
+FROM ingresos_categoria
+ORDER BY ingresos DESC, categoria ASC;`,
+        orderMatters: true,
+        checkColumnNames: true,
+        requiredPatterns: [
+          { pattern: '\\bOVER\\s*\\(', label: 'una función de ventana OVER (...)' },
+        ],
+        hints: [
+          'En la CTE agrupa por c.id, c.nombre filtrando WHERE p.estado != \'cancelado\'.',
+          'En el SELECT final usa SUM(ingresos) OVER () como denominador.',
+          'Recuerda multiplicar por 100.0 y redondear con ROUND(..., 2).',
+        ],
+      },
+      {
+        id: 'ex-32',
+        moduleId: 'mod-8-entrevistas',
+        order: 32,
+        title: 'Tabla pivote de pedidos por país y estado',
+        difficulty: 'avanzado',
+        kind: 'select',
+        prompt:
+          'Crea un resumen pivote por país usando LEFT JOIN de clientes a pedidos y agregación condicional (SUM(CASE WHEN ... THEN 1 ELSE 0 END)). Muestra para cada pais: entregados (estado = "entregado"), en_proceso (estado IN ("enviado", "pendiente")) y cancelados (estado = "cancelado"). Los países sin pedidos en una columna deben mostrar 0 (no NULL). Ordena por pais ASC.',
+        expectedNote:
+          'Columnas exactas: pais, entregados, en_proceso, cancelados · Requiere CASE y GROUP BY · Orden: pais ASC',
+        relevantTables: ['clientes', 'pedidos'],
+        starterSql: '-- Usa LEFT JOIN + SUM(CASE WHEN ... THEN 1 ELSE 0 END)\n',
+        solutionSql: `SELECT
+  c.pais,
+  SUM(CASE WHEN p.estado = 'entregado' THEN 1 ELSE 0 END) AS entregados,
+  SUM(CASE WHEN p.estado IN ('enviado', 'pendiente') THEN 1 ELSE 0 END) AS en_proceso,
+  SUM(CASE WHEN p.estado = 'cancelado' THEN 1 ELSE 0 END) AS cancelados
+FROM clientes c
+LEFT JOIN pedidos p ON c.id = p.cliente_id
+GROUP BY c.pais
+ORDER BY c.pais ASC;`,
+        orderMatters: true,
+        checkColumnNames: true,
+        requiredPatterns: [
+          { pattern: '\\bCASE\\b', label: 'expresiones CASE WHEN' },
+          { pattern: '\\bGROUP\\s+BY\\b', label: 'GROUP BY' },
+        ],
+        hints: [
+          'Usa ELSE 0 dentro de cada CASE para que los conteos vacíos sean 0 y no NULL.',
+          'Agrupa por c.pais y ordena por c.pais ASC.',
+        ],
+      },
+      {
+        id: 'ex-33',
+        moduleId: 'mod-8-entrevistas',
+        order: 33,
+        title: 'Días entre compras consecutivas',
+        difficulty: 'avanzado',
+        kind: 'select',
+        prompt:
+          'Para los pedidos no cancelados (estado != "cancelado"), une pedidos con clientes y usa LAG(p.fecha) OVER (PARTITION BY p.cliente_id ORDER BY p.fecha ASC, p.id ASC) para obtener la fecha del pedido anterior. Conserva únicamente los pedidos con una compra previa (fecha_anterior IS NOT NULL) y calcula dias_entre_pedidos con CAST(julianday(fecha_actual) - julianday(fecha_anterior) AS INTEGER). Muestra: cliente, fecha_anterior, fecha_actual y dias_entre_pedidos. Ordena por cliente ASC y fecha_actual ASC.',
+        expectedNote:
+          'Columnas exactas: cliente, fecha_anterior, fecha_actual, dias_entre_pedidos · Requiere LAG() y julianday() · Orden: cliente ASC, fecha_actual ASC',
+        relevantTables: ['pedidos', 'clientes'],
+        starterSql: '-- Paso 1: obtén fecha_anterior con LAG(p.fecha) OVER (...)\n-- Paso 2: filtra fecha_anterior IS NOT NULL y calcula julianday()\n',
+        solutionSql: `WITH pedidos_con_previo AS (
+  SELECT
+    c.nombre AS cliente,
+    LAG(p.fecha) OVER (
+      PARTITION BY p.cliente_id
+      ORDER BY p.fecha ASC, p.id ASC
+    ) AS fecha_anterior,
+    p.fecha AS fecha_actual
+  FROM pedidos p
+  INNER JOIN clientes c ON p.cliente_id = c.id
+  WHERE p.estado != 'cancelado'
+)
+SELECT
+  cliente,
+  fecha_anterior,
+  fecha_actual,
+  CAST(julianday(fecha_actual) - julianday(fecha_anterior) AS INTEGER) AS dias_entre_pedidos
+FROM pedidos_con_previo
+WHERE fecha_anterior IS NOT NULL
+ORDER BY cliente ASC, fecha_actual ASC;`,
+        orderMatters: true,
+        checkColumnNames: true,
+        requiredPatterns: [
+          { pattern: '\\bLAG\\s*\\(', label: 'LAG()' },
+          { pattern: '\\bjulianday\\s*\\(', label: 'julianday()' },
+        ],
+        hints: [
+          'Particiona LAG(p.fecha) por p.cliente_id y ordena por p.fecha ASC, p.id ASC.',
+          'Filtra WHERE fecha_anterior IS NOT NULL fuera de la CTE.',
+          'Convierte la resta de julianday() a entero con CAST(... AS INTEGER).',
+        ],
+      },
+      {
+        id: 'ex-34',
+        moduleId: 'mod-8-entrevistas',
+        order: 34,
+        title: 'Productos comprados juntos frecuentemente',
+        difficulty: 'avanzado',
+        kind: 'select',
+        prompt:
+          'Análisis de cesta (Market Basket): haz un Self-Join sobre detalle_pedidos (a.pedido_id = b.pedido_id AND a.producto_id < b.producto_id) para obtener pares únicos de productos que aparecieron en el mismo pedido, y únelo con productos dos veces para mostrar sus nombres. Muestra solo los pares comprados juntos en al menos 2 pedidos distintos (HAVING COUNT(DISTINCT a.pedido_id) >= 2): producto_a, producto_b y veces_juntos. Ordena por veces_juntos DESC, producto_a ASC y producto_b ASC.',
+        expectedNote:
+          'Columnas exactas: producto_a, producto_b, veces_juntos · Requiere JOIN y HAVING · Orden: veces_juntos DESC, producto_a ASC, producto_b ASC',
+        relevantTables: ['detalle_pedidos', 'productos'],
+        starterSql: '-- Haz Self-Join de detalle_pedidos con a.pedido_id = b.pedido_id AND a.producto_id < b.producto_id\n',
+        solutionSql: `SELECT
+  pa.nombre AS producto_a,
+  pb.nombre AS producto_b,
+  COUNT(DISTINCT a.pedido_id) AS veces_juntos
+FROM detalle_pedidos a
+INNER JOIN detalle_pedidos b
+  ON a.pedido_id = b.pedido_id
+  AND a.producto_id < b.producto_id
+INNER JOIN productos pa ON a.producto_id = pa.id
+INNER JOIN productos pb ON b.producto_id = pb.id
+GROUP BY a.producto_id, b.producto_id, pa.nombre, pb.nombre
+HAVING COUNT(DISTINCT a.pedido_id) >= 2
+ORDER BY veces_juntos DESC, producto_a ASC, producto_b ASC;`,
+        orderMatters: true,
+        checkColumnNames: true,
+        requiredPatterns: [
+          { pattern: '\\bJOIN\\b', label: 'JOIN' },
+          { pattern: '\\bHAVING\\b', label: 'HAVING' },
+        ],
+        hints: [
+          'La condición a.producto_id < b.producto_id evita pares consigo mismo y duplicados invertidos (A,B vs B,A).',
+          'Une productos dos veces (pa y pb) para mostrar producto_a y producto_b.',
+          'Agrupa por los IDs/nombres y filtra con HAVING COUNT(DISTINCT a.pedido_id) >= 2.',
+        ],
+      },
+    ],
+  },
 ];
 
 export const ALL_EXERCISES: Exercise[] = CURRICULUM.flatMap(
