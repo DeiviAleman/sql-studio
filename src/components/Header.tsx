@@ -8,14 +8,19 @@ import {
   RotateCcw,
   Sun,
 } from 'lucide-react';
+import { getDatasetById } from '../data/datasets';
 import { buildHash, type AppRoute } from '../hooks/useHashRoute';
+import type { DatasetId } from '../types/curriculum';
 
 interface HeaderProps {
   route: AppRoute;
+  activeDatasetId: DatasetId;
   activeModuleId: string;
   currentExerciseId: string;
   completedCount: number;
   totalCount: number;
+  totalCompletedCount: number;
+  totalExerciseCount: number;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onResetAllProgress: () => void;
@@ -23,15 +28,19 @@ interface HeaderProps {
 
 export function Header({
   route,
+  activeDatasetId,
   activeModuleId,
   currentExerciseId,
   completedCount,
   totalCount,
+  totalCompletedCount,
+  totalExerciseCount,
   theme,
   onToggleTheme,
   onResetAllProgress,
 }: HeaderProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const dataset = getDatasetById(activeDatasetId);
   const progressPct =
     totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
@@ -84,7 +93,9 @@ export function Header({
       label: 'Esquema BD',
       href: buildHash({
         page: 'esquema',
-        tableName: route.page === 'esquema' ? route.tableName : 'productos',
+        datasetId: route.page === 'esquema' ? route.datasetId : activeDatasetId,
+        tableName:
+          route.page === 'esquema' ? route.tableName : dataset.defaultTable,
       }),
       icon: Database,
     },
@@ -126,8 +137,8 @@ export function Header({
         <div className="header-right">
           <div
             className="header-progress-chip"
-            aria-label={`${completedCount} de ${totalCount} ejercicios completados`}
-            title={`Progreso: ${completedCount} de ${totalCount} (${progressPct}%)`}
+            aria-label={`${completedCount} de ${totalCount} ejercicios completados en ${dataset.shortName}`}
+            title={`${dataset.shortName}: ${completedCount}/${totalCount} (${progressPct}%) · Global: ${totalCompletedCount}/${totalExerciseCount}`}
           >
             <span className="header-progress-text">
               {completedCount}/{totalCount}
@@ -179,9 +190,9 @@ export function Header({
           ¿Reiniciar todo el progreso?
         </h1>
         <p className="dialog-body">
-          Se borrarán los {completedCount} ejercicios completados y todos los
-          borradores de código guardados en este navegador. Esta acción no se
-          puede deshacer.
+          Se borrarán los {totalCompletedCount} ejercicios completados (en las 3
+          bases de datos) y todos los borradores de código guardados en este
+          navegador. Esta acción no se puede deshacer.
         </p>
         <form method="dialog" className="dialog-actions">
           <button

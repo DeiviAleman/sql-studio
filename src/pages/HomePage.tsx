@@ -7,9 +7,16 @@ import {
   Database,
   PlayCircle,
 } from 'lucide-react';
-import { ALL_EXERCISES, CURRICULUM, getModuleForExercise } from '../data/curriculum';
+import { DatasetSwitcher } from '../components/DatasetSwitcher';
+import {
+  MODULES,
+  getExercisesForDataset,
+  getExercisesForModuleAndDataset,
+  getModuleForExercise,
+} from '../data/curriculum';
+import { getDatasetById } from '../data/datasets';
 import { buildHash } from '../hooks/useHashRoute';
-import type { Difficulty } from '../types/curriculum';
+import type { DatasetId, Difficulty } from '../types/curriculum';
 
 const DIFFICULTY_LABEL: Record<Difficulty, string> = {
   basico: 'Básico',
@@ -18,33 +25,41 @@ const DIFFICULTY_LABEL: Record<Difficulty, string> = {
 };
 
 interface HomePageProps {
+  activeDatasetId: DatasetId;
+  datasetProgress: Record<DatasetId, { completed: number; total: number }>;
   completedSet: Set<string>;
   completedCount: number;
   totalCount: number;
+  totalCompletedCount: number;
+  totalExerciseCount: number;
   moduleProgress: Record<string, { completed: number; total: number }>;
-  currentExerciseId: string;
+  onSelectDataset: (datasetId: DatasetId) => void;
 }
 
 export function HomePage({
+  activeDatasetId,
+  datasetProgress,
   completedSet,
   completedCount,
   totalCount,
+  totalCompletedCount,
+  totalExerciseCount,
   moduleProgress,
-  currentExerciseId,
+  onSelectDataset,
 }: HomePageProps) {
+  const activeDataset = getDatasetById(activeDatasetId);
+  const datasetExercises = getExercisesForDataset(activeDatasetId);
   const progressPct =
     totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   const nextExercise =
-    ALL_EXERCISES.find((ex) => !completedSet.has(ex.id)) ??
-    ALL_EXERCISES.find((ex) => ex.id === currentExerciseId) ??
-    ALL_EXERCISES[0];
-
-  const nextModule = getModuleForExercise(nextExercise.id) ?? CURRICULUM[0];
+    datasetExercises.find((ex) => !completedSet.has(ex.id)) ??
+    datasetExercises[0];
+  const nextModule = getModuleForExercise(nextExercise.id) ?? MODULES[0];
 
   const levelStats = (['basico', 'intermedio', 'avanzado'] as Difficulty[]).map(
     (level) => {
-      const items = ALL_EXERCISES.filter((ex) => ex.difficulty === level);
+      const items = datasetExercises.filter((ex) => ex.difficulty === level);
       const done = items.filter((ex) => completedSet.has(ex.id)).length;
       return { level, done, total: items.length };
     }
@@ -57,28 +72,34 @@ export function HomePage({
           <div className="hero-content">
             <span className="hero-eyebrow">
               <Database size={14} aria-hidden="true" />
-              SQLite real en tu navegador · 100% gratis
+              3 bases de datos reales · 100 filas por tabla
             </span>
             <h1 className="hero-title">
-              Domina SQL paso a paso, desde <code className="inline-code">SELECT</code> hasta funciones de ventana
+              Domina SQL paso a paso, desde{' '}
+              <code className="inline-code">SELECT</code> hasta entrevistas
+              técnicas
             </h1>
             <p className="hero-desc">
-              Aprende teoría clara en español, explora una base de datos real de
-              e-commerce y resuelve {totalCount} retos interactivos con validación
-              automática e inmediata.
+              Elige entre <strong>E-commerce</strong>, <strong>Streaming</strong>{' '}
+              u <strong>Hospital</strong> y practica los mismos {MODULES.length}{' '}
+              módulos progresivos con teoría ejecutable y {totalExerciseCount}{' '}
+              ejercicios validados en tu navegador.
             </p>
             <div className="hero-actions">
               <a
-                href={buildHash({ page: 'practica', exerciseId: nextExercise.id })}
+                href={buildHash({
+                  page: 'practica',
+                  exerciseId: nextExercise.id,
+                })}
                 className="btn-primary btn-lg"
               >
                 <PlayCircle size={17} />
                 <span>
                   {completedCount === 0
-                    ? 'Empezar ahora'
+                    ? `Empezar en ${activeDataset.shortName}`
                     : completedCount === totalCount
                     ? 'Repasar ejercicios'
-                    : 'Continuar práctica'}
+                    : `Continuar en ${activeDataset.shortName}`}
                 </span>
               </a>
               <a
@@ -93,7 +114,9 @@ export function HomePage({
 
           <div className="hero-progress-card">
             <div className="hero-progress-header">
-              <span className="hero-progress-label">Tu progreso global</span>
+              <span className="hero-progress-label">
+                Progreso en {activeDataset.shortName}
+              </span>
               <span className="hero-progress-pct">{progressPct}%</span>
             </div>
             <div
@@ -102,7 +125,7 @@ export function HomePage({
               aria-valuenow={completedCount}
               aria-valuemin={0}
               aria-valuemax={totalCount}
-              aria-label={`${completedCount} de ${totalCount} ejercicios completados`}
+              aria-label={`${completedCount} de ${totalCount} ejercicios completados en ${activeDataset.shortName}`}
             >
               <div
                 className="progress-fill"
@@ -111,7 +134,10 @@ export function HomePage({
             </div>
             <p className="hero-progress-sub">
               <strong>{completedCount}</strong> de <strong>{totalCount}</strong>{' '}
-              ejercicios completados
+              en esta BD · Global:{' '}
+              <strong>
+                {totalCompletedCount} / {totalExerciseCount}
+              </strong>
             </p>
 
             <div className="level-stats">
@@ -133,28 +159,43 @@ export function HomePage({
           <div className="section-header-row">
             <div>
               <h2 id="modules-heading" className="section-title">
-                Ruta de aprendizaje
+                Ruta de aprendizaje · {activeDataset.name}
               </h2>
               <p className="section-subtitle">
-                {CURRICULUM.length} módulos progresivos con teoría ejecutable y ejercicios
-                prácticos. Puedes entrar en cualquier orden.
+                {activeDataset.description}
               </p>
             </div>
             <a
-              href={buildHash({ page: 'esquema', tableName: 'productos' })}
+              href={buildHash({
+                page: 'esquema',
+                datasetId: activeDatasetId,
+                tableName: activeDataset.defaultTable,
+              })}
               className="btn-link section-schema-link"
             >
               <Database size={14} />
-              <span>Explorar esquema BD</span>
+              <span>Explorar esquema ({activeDataset.badge})</span>
               <ArrowRight size={14} />
             </a>
           </div>
 
+          <div className="dataset-switcher-row">
+            <DatasetSwitcher
+              activeDatasetId={activeDatasetId}
+              datasetProgress={datasetProgress}
+              onSelect={onSelectDataset}
+            />
+          </div>
+
           <div className="module-grid">
-            {CURRICULUM.map((mod) => {
+            {MODULES.map((mod) => {
+              const modExercises = getExercisesForModuleAndDataset(
+                mod.id,
+                activeDatasetId
+              );
               const prog = moduleProgress[mod.id] ?? {
                 completed: 0,
-                total: mod.exercises.length,
+                total: modExercises.length,
               };
               const modPct =
                 prog.total > 0
@@ -162,8 +203,8 @@ export function HomePage({
                   : 0;
               const isDone = prog.completed === prog.total && prog.total > 0;
               const targetEx =
-                mod.exercises.find((ex) => !completedSet.has(ex.id)) ??
-                mod.exercises[0];
+                modExercises.find((ex) => !completedSet.has(ex.id)) ??
+                modExercises[0];
 
               return (
                 <article
@@ -199,7 +240,7 @@ export function HomePage({
                   </div>
 
                   <ul className="module-card-exercises">
-                    {mod.exercises.map((ex) => {
+                    {modExercises.map((ex) => {
                       const done = completedSet.has(ex.id);
                       return (
                         <li key={ex.id}>
@@ -240,16 +281,18 @@ export function HomePage({
                       <BookOpen size={14} />
                       <span>Leer teoría</span>
                     </a>
-                    <a
-                      href={buildHash({
-                        page: 'practica',
-                        exerciseId: targetEx.id,
-                      })}
-                      className="btn-primary btn-sm"
-                    >
-                      <Code2 size={14} />
-                      <span>{isDone ? 'Repasar' : 'Practicar'}</span>
-                    </a>
+                    {targetEx && (
+                      <a
+                        href={buildHash({
+                          page: 'practica',
+                          exerciseId: targetEx.id,
+                        })}
+                        className="btn-primary btn-sm"
+                      >
+                        <Code2 size={14} />
+                        <span>{isDone ? 'Repasar' : 'Practicar'}</span>
+                      </a>
+                    )}
                   </div>
                 </article>
               );

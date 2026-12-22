@@ -1,5 +1,7 @@
 export type Difficulty = 'basico' | 'intermedio' | 'avanzado';
 
+export type DatasetId = 'ecommerce' | 'streaming' | 'hospital';
+
 export interface ColumnMeta {
   name: string;
   type: string;
@@ -14,17 +16,27 @@ export interface TableMeta {
   columns: ColumnMeta[];
 }
 
+export interface RelationshipMeta {
+  from: string;
+  to: string;
+  label: string;
+}
+
 export interface TheoryExample {
   label: string;
   description: string;
   sql: string;
 }
 
-export interface TheorySection {
+export interface TheoryConceptSection {
   title: string;
   paragraphs: string[];
   syntaxNote?: string;
+}
+
+export interface TheorySection extends TheoryConceptSection {
   examples: TheoryExample[];
+  examplesSourceDataset?: string;
 }
 
 export interface RequiredPattern {
@@ -34,6 +46,7 @@ export interface RequiredPattern {
 
 export interface Exercise {
   id: string;
+  datasetId: DatasetId;
   moduleId: string;
   order: number;
   title: string;
@@ -51,14 +64,33 @@ export interface Exercise {
   hints: string[];
 }
 
-export interface CurriculumModule {
+export interface ModuleDefinition {
   id: string;
   number: number;
   title: string;
   shortTitle: string;
   difficulty: Difficulty;
   summary: string;
-  theory: TheorySection[];
+  theory: TheoryConceptSection[];
+}
+
+export interface DatasetMeta {
+  id: DatasetId;
+  name: string;
+  shortName: string;
+  description: string;
+  badge: string;
+  defaultTable: string;
+  schemaMeta: TableMeta[];
+  codeMirrorSchema: Record<string, string[]>;
+  allowedTableNames: Set<string>;
+  relationships: RelationshipMeta[];
+  buildSeedSql: () => string;
+}
+
+export interface DatasetContent {
+  meta: DatasetMeta;
+  theoryExamples: Record<string, TheoryExample[][]>;
   exercises: Exercise[];
 }
 
@@ -83,5 +115,6 @@ export interface ProgressState {
   completedIds: string[];
   drafts: Record<string, string>;
   currentExerciseId: string;
+  activeDatasetId: DatasetId;
   theme: 'dark' | 'light';
 }

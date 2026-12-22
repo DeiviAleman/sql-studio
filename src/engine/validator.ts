@@ -50,10 +50,17 @@ function compareRows(
   const exactMatch = userSerialized.every(
     (row, idx) => row === expectedSerialized[idx]
   );
-  if (exactMatch || !orderMatters) {
-    if (exactMatch) {
-      return { exactMatch: true, unorderedMatch: true };
-    }
+  if (exactMatch) {
+    return { exactMatch: true, unorderedMatch: true };
+  }
+
+  if (!orderMatters) {
+    const userSorted = [...userSerialized].sort();
+    const expectedSorted = [...expectedSerialized].sort();
+    const unorderedMatch = userSorted.every(
+      (row, idx) => row === expectedSorted[idx]
+    );
+    return { exactMatch: false, unorderedMatch };
   }
 
   const userSorted = [...userSerialized].sort();
@@ -62,7 +69,7 @@ function compareRows(
     (row, idx) => row === expectedSorted[idx]
   );
 
-  return { exactMatch, unorderedMatch };
+  return { exactMatch: false, unorderedMatch };
 }
 
 function checkRequiredPatterns(
@@ -86,10 +93,10 @@ function checkRequiredPatterns(
 function formatSqlError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
   if (/no such table/i.test(raw)) {
-    return `${raw} (Revisa el nombre de la tabla en la pestaña "Esquema BD").`;
+    return `${raw} (Revisa el nombre de la tabla en la sección "Esquema BD").`;
   }
   if (/no such column/i.test(raw)) {
-    return `${raw} (Revisa los nombres de columnas en la pestaña "Esquema BD").`;
+    return `${raw} (Revisa los nombres de columnas en la sección "Esquema BD").`;
   }
   if (/UNIQUE constraint failed/i.test(raw)) {
     return `${raw} (Intentaste insertar un valor duplicado en una columna única).`;
@@ -130,8 +137,8 @@ export async function evaluateExercise(
     };
   }
 
-  const userDb = await createFreshDatabase();
-  const expectedDb = await createFreshDatabase();
+  const userDb = await createFreshDatabase(exercise.datasetId);
+  const expectedDb = await createFreshDatabase(exercise.datasetId);
 
   try {
     let userResult: QueryResult;
@@ -148,7 +155,7 @@ export async function evaluateExercise(
         const msg = formatSqlError(err);
         return {
           passed: false,
-          message: `Error de sintaxis o ejecución en SQLite.`,
+          message: 'Error de sintaxis o ejecución en SQLite.',
           error: msg,
         };
       }
@@ -175,7 +182,7 @@ export async function evaluateExercise(
         const msg = formatSqlError(err);
         return {
           passed: false,
-          message: `Error al ejecutar tu sentencia DML en SQLite.`,
+          message: 'Error al ejecutar tu sentencia DML en SQLite.',
           error: msg,
         };
       }
@@ -188,7 +195,6 @@ export async function evaluateExercise(
       expectedResult = extractLastResult(expectedVerifySets, 0);
     }
 
-    // Validate empty result on SELECT
     if (exercise.kind === 'select' && userResult.columns.length === 0) {
       return {
         passed: false,
@@ -198,7 +204,6 @@ export async function evaluateExercise(
       };
     }
 
-    // Compare column count
     if (userResult.columns.length !== expectedResult.columns.length) {
       return {
         passed: false,
@@ -208,7 +213,6 @@ export async function evaluateExercise(
       };
     }
 
-    // Compare column names if requested
     if (exercise.checkColumnNames) {
       const userCols = userResult.columns.map((c) => c.trim().toLowerCase());
       const expectedCols = expectedResult.columns.map((c) =>
@@ -225,7 +229,6 @@ export async function evaluateExercise(
       }
     }
 
-    // Compare row count
     if (userResult.rows.length !== expectedResult.rows.length) {
       return {
         passed: false,
@@ -235,7 +238,6 @@ export async function evaluateExercise(
       };
     }
 
-    // Compare row contents
     const orderMatters = Boolean(exercise.orderMatters);
     const { exactMatch, unorderedMatch } = compareRows(
       userResult.rows,
@@ -263,7 +265,6 @@ export async function evaluateExercise(
       };
     }
 
-    // Check required SQL constructs after data matches
     const patternError = checkRequiredPatterns(exercise, userSql);
     if (patternError) {
       return {

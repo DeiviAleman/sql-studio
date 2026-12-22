@@ -11,18 +11,22 @@ import {
   PanelLeft,
   Table2,
 } from 'lucide-react';
+import { DatasetSwitcher } from '../components/DatasetSwitcher';
 import { ResultsPane } from '../components/ResultsPane';
 import { Sidebar } from '../components/Sidebar';
 import { SqlEditor } from '../components/SqlEditor';
 import {
-  ALL_EXERCISES,
   getExerciseById,
+  getExercisesForDataset,
+  getExercisesForModuleAndDataset,
   getModuleForExercise,
 } from '../data/curriculum';
+import { getDatasetById } from '../data/datasets';
 import { previewTable, runQuery } from '../engine/sqlEngine';
 import { evaluateExercise } from '../engine/validator';
 import { buildHash } from '../hooks/useHashRoute';
 import type {
+  DatasetId,
   Difficulty,
   QueryResult,
   ValidationResult,
@@ -61,9 +65,14 @@ export function PracticePage({
   onMarkCompleted,
   onSelectExercise,
 }: PracticePageProps) {
-  const exercise = getExerciseById(exerciseId) ?? ALL_EXERCISES[0];
+  const exercise =
+    getExerciseById(exerciseId) ?? getExercisesForDataset('ecommerce')[0];
+  const dataset = getDatasetById(exercise.datasetId);
+  const datasetExercises = getExercisesForDataset(exercise.datasetId);
   const module = getModuleForExercise(exercise.id)!;
-  const exerciseIndex = ALL_EXERCISES.findIndex((ex) => ex.id === exercise.id);
+  const exerciseIndex = datasetExercises.findIndex(
+    (ex) => ex.id === exercise.id
+  );
 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : false
@@ -80,23 +89,25 @@ export function PracticePage({
   const [statusLabel, setStatusLabel] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
 
-  const handleRun = useCallback(async (sqlText: string) => {
-    setIsRunning(true);
-    setValidation(null);
-    setSqlError(null);
-    setStatusLabel('Resultado de consulta');
-    try {
-      const res = await runQuery(sqlText);
-      setQueryResult(res);
-    } catch (err) {
-      setQueryResult(null);
-      setSqlError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsRunning(false);
-    }
-  }, []);
+  const handleRun = useCallback(
+    async (sqlText: string) => {
+      setIsRunning(true);
+      setValidation(null);
+      setSqlError(null);
+      setStatusLabel(`Resultado (${dataset.shortName})`);
+      try {
+        const res = await runQuery(sqlText, exercise.datasetId);
+        setQueryResult(res);
+      } catch (err) {
+        setQueryResult(null);
+        setSqlError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setIsRunning(false);
+      }
+    },
+    [dataset.shortName, exercise.datasetId]
+  );
 
-  // Sync editor and reset transient state when changing exercise
   useEffect(() => {
     setHintsShown(0);
     setShowSolution(false);
@@ -161,21 +172,24 @@ export function PracticePage({
     setSqlError(null);
   }, [exercise.id, exercise.solutionSql, onSaveDraft]);
 
-  const handlePreviewTable = useCallback(async (tableName: string) => {
-    setIsRunning(true);
-    setValidation(null);
-    setSqlError(null);
-    setStatusLabel(`Vista previa: ${tableName}`);
-    try {
-      const res = await previewTable(tableName, 20);
-      setQueryResult(res);
-    } catch (err) {
-      setQueryResult(null);
-      setSqlError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsRunning(false);
-    }
-  }, []);
+  const handlePreviewTable = useCallback(
+    async (tableName: string) => {
+      setIsRunning(true);
+      setValidation(null);
+      setSqlError(null);
+      setStatusLabel(`Vista previa: ${tableName}`);
+      try {
+        const res = await previewTable(tableName, 30, exercise.datasetId);
+        setQueryResult(res);
+      } catch (err) {
+        setQueryResult(null);
+        setSqlError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setIsRunning(false);
+      }
+    },
+    [exercise.datasetId]
+  );
 
   const handleResetDraft = useCallback(() => {
     onResetDraft(exercise.id);
@@ -188,23 +202,40 @@ export function PracticePage({
 
   const handlePrevExercise = useCallback(() => {
     if (exerciseIndex > 0) {
-      onSelectExercise(ALL_EXERCISES[exerciseIndex - 1].id);
+      onSelectExercise(datasetExercises[exerciseIndex - 1].id);
     }
-  }, [exerciseIndex, onSelectExercise]);
+  }, [datasetExercises, exerciseIndex, onSelectExercise]);
 
   const handleNextExercise = useCallback(() => {
-    if (exerciseIndex < ALL_EXERCISES.length - 1) {
-      onSelectExercise(ALL_EXERCISES[exerciseIndex + 1].id);
+    if (exerciseIndex < datasetExercises.length - 1) {
+      onSelectExercise(datasetExercises[exerciseIndex + 1].id);
     }
-  }, [exerciseIndex, onSelectExercise]);
+  }, [datasetExercises, exerciseIndex, onSelectExercise]);
+
+  const handleSwitchDataset = useCallback(
+    (nextDatasetId: DatasetId) => {
+      if (nextDatasetId === exercise.datasetId) return;
+      const sameModuleItems = getExercisesForModuleAndDataset(
+        exercise.moduleId,
+        nextDatasetId
+      );
+      const target =
+        sameModuleItems.find((ex) => !completedSet.has(ex.id)) ??
+        sameModuleItems[0] ??
+        getExercisesForDataset(nextDatasetId)[0];
+      onSelectExercise(target.id);
+    },
+    [completedSet, exercise.datasetId, exercise.moduleId, onSelectExercise]
+  );
 
   const isCompleted = completedSet.has(exercise.id);
-  const firstTable = exercise.relevantTables[0] ?? 'productos';
+  const firstTable = exercise.relevantTables[0] ?? dataset.defaultTable;
 
   return (
     <div className="practice-shell">
       <Sidebar
         open={sidebarOpen}
+        datasetId={exercise.datasetId}
         currentExerciseId={exercise.id}
         completedSet={completedSet}
         moduleProgress={moduleProgress}
@@ -233,20 +264,18 @@ export function PracticePage({
               <span>{sidebarOpen ? 'Ocultar lista' : 'Ejercicios'}</span>
             </button>
 
-            <a
-              href={buildHash({ page: 'teoria', moduleId: module.id })}
-              className="btn-link practice-theory-link"
-            >
-              <BookOpen size={14} />
-              <span>Teoría del módulo</span>
-            </a>
+            <DatasetSwitcher
+              activeDatasetId={exercise.datasetId}
+              onSelect={handleSwitchDataset}
+              compact
+            />
           </div>
 
           <div className="left-panel-scroll">
             <div className="study-content">
               <div className="exercise-meta-row">
                 <span className="module-crumb">
-                  Módulo {module.number} · {module.shortTitle}
+                  {dataset.shortName} · Mód. {module.number} · {module.shortTitle}
                 </span>
                 <div className="meta-badges">
                   <span className={`diff-badge diff-${exercise.difficulty}`}>
@@ -280,13 +309,26 @@ export function PracticePage({
                   <span className="section-mini-label">
                     Tablas sugeridas (clic para previsualizar)
                   </span>
-                  <a
-                    href={buildHash({ page: 'esquema', tableName: firstTable })}
-                    className="btn-link schema-inline-link"
-                  >
-                    <span>Ver esquema</span>
-                    <ArrowRight size={12} />
-                  </a>
+                  <div className="relevant-inline-links">
+                    <a
+                      href={buildHash({ page: 'teoria', moduleId: module.id })}
+                      className="btn-link schema-inline-link"
+                    >
+                      <BookOpen size={12} />
+                      <span>Teoría</span>
+                    </a>
+                    <a
+                      href={buildHash({
+                        page: 'esquema',
+                        datasetId: exercise.datasetId,
+                        tableName: firstTable,
+                      })}
+                      className="btn-link schema-inline-link"
+                    >
+                      <span>Ver esquema</span>
+                      <ArrowRight size={12} />
+                    </a>
+                  </div>
                 </div>
                 <div className="table-chips">
                   {exercise.relevantTables.map((tableName) => (
@@ -374,13 +416,13 @@ export function PracticePage({
               Anterior
             </button>
             <span className="exercise-counter">
-              {exerciseIndex + 1} / {ALL_EXERCISES.length}
+              {exerciseIndex + 1} / {datasetExercises.length}
             </span>
             <button
               type="button"
               className="btn-secondary nav-btn"
               onClick={handleNextExercise}
-              disabled={exerciseIndex === ALL_EXERCISES.length - 1}
+              disabled={exerciseIndex === datasetExercises.length - 1}
             >
               Siguiente
               <ChevronRight size={16} />
@@ -391,6 +433,7 @@ export function PracticePage({
         <div className="right-panel">
           <SqlEditor
             value={editorValue}
+            schema={dataset.codeMirrorSchema}
             theme={theme}
             isRunning={isRunning}
             onChange={handleEditorChange}
@@ -404,7 +447,7 @@ export function PracticePage({
             validation={validation}
             error={sqlError}
             statusLabel={statusLabel}
-            hasNextExercise={exerciseIndex < ALL_EXERCISES.length - 1}
+            hasNextExercise={exerciseIndex < datasetExercises.length - 1}
             onNextExercise={handleNextExercise}
           />
         </div>

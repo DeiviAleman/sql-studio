@@ -5,10 +5,10 @@ import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { SQLite, sql } from '@codemirror/lang-sql';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { CheckCircle2, Play, RotateCcw } from 'lucide-react';
-import { CODEMIRROR_SCHEMA } from '../data/database';
 
 interface SqlEditorProps {
   value: string;
+  schema: Record<string, string[]>;
   theme: 'dark' | 'light';
   isRunning: boolean;
   onChange: (value: string) => void;
@@ -62,6 +62,7 @@ const baseEditorTheme = EditorView.theme({
 
 export function SqlEditor({
   value,
+  schema,
   theme,
   isRunning,
   onChange,
@@ -72,6 +73,7 @@ export function SqlEditor({
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const themeCompartmentRef = useRef(new Compartment());
+  const schemaCompartmentRef = useRef(new Compartment());
 
   const callbacksRef = useRef({ onChange, onRun, onValidate });
   callbacksRef.current = { onChange, onRun, onValidate };
@@ -102,11 +104,13 @@ export function SqlEditor({
       doc: value,
       extensions: [
         basicSetup,
-        sql({
-          dialect: SQLite,
-          schema: CODEMIRROR_SCHEMA,
-          upperCaseKeywords: true,
-        }),
+        schemaCompartmentRef.current.of(
+          sql({
+            dialect: SQLite,
+            schema,
+            upperCaseKeywords: true,
+          })
+        ),
         baseEditorTheme,
         themeCompartmentRef.current.of(
           theme === 'dark' ? oneDark : lightEditorTheme
@@ -147,6 +151,21 @@ export function SqlEditor({
       ),
     });
   }, [theme]);
+
+  // Reconfigure SQL autocomplete schema dynamically when switching datasets
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: schemaCompartmentRef.current.reconfigure(
+        sql({
+          dialect: SQLite,
+          schema,
+          upperCaseKeywords: true,
+        })
+      ),
+    });
+  }, [schema]);
 
   // Sync external value changes (exercise switch, load example, reset)
   useEffect(() => {

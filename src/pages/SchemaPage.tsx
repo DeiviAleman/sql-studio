@@ -9,29 +9,30 @@ import {
   Rows3,
   Table2,
 } from 'lucide-react';
+import { DatasetSwitcher } from '../components/DatasetSwitcher';
 import { SqlDataTable } from '../components/SqlDataTable';
-import { DATABASE_SCHEMA_META } from '../data/database';
+import { getDatasetById } from '../data/datasets';
 import { previewTable, runQuery } from '../engine/sqlEngine';
 import { buildHash } from '../hooks/useHashRoute';
-import type { QueryResult } from '../types/curriculum';
-
-const RELATIONSHIPS = [
-  { from: 'productos', to: 'categorias', label: 'categoria_id → id' },
-  { from: 'pedidos', to: 'clientes', label: 'cliente_id → id' },
-  { from: 'detalle_pedidos', to: 'pedidos', label: 'pedido_id → id' },
-  { from: 'detalle_pedidos', to: 'productos', label: 'producto_id → id' },
-  { from: 'resenas', to: 'productos', label: 'producto_id → id' },
-  { from: 'empleados', to: 'empleados', label: 'jefe_id → id (Self)' },
-];
+import type { DatasetId, QueryResult } from '../types/curriculum';
 
 interface SchemaPageProps {
+  datasetId: DatasetId;
   selectedTable: string;
+  datasetProgress: Record<DatasetId, { completed: number; total: number }>;
+  onSelectDataset: (datasetId: DatasetId) => void;
 }
 
-export function SchemaPage({ selectedTable }: SchemaPageProps) {
+export function SchemaPage({
+  datasetId,
+  selectedTable,
+  datasetProgress,
+  onSelectDataset,
+}: SchemaPageProps) {
+  const dataset = getDatasetById(datasetId);
   const activeMeta =
-    DATABASE_SCHEMA_META.find((t) => t.name === selectedTable) ??
-    DATABASE_SCHEMA_META[1];
+    dataset.schemaMeta.find((t) => t.name === selectedTable) ??
+    dataset.schemaMeta[0];
 
   const [rowCounts, setRowCounts] = useState<Record<string, number>>({});
   const [preview, setPreview] = useState<QueryResult | null>(null);
@@ -40,12 +41,14 @@ export function SchemaPage({ selectedTable }: SchemaPageProps) {
 
   useEffect(() => {
     let cancelled = false;
+    setRowCounts({});
     (async () => {
       const counts: Record<string, number> = {};
-      for (const table of DATABASE_SCHEMA_META) {
+      for (const table of dataset.schemaMeta) {
         try {
           const res = await runQuery(
-            `SELECT COUNT(*) AS total FROM "${table.name}";`
+            `SELECT COUNT(*) AS total FROM "${table.name}";`,
+            dataset.id
           );
           counts[table.name] = Number(res.rows[0]?.[0] ?? 0);
         } catch {
@@ -59,7 +62,7 @@ export function SchemaPage({ selectedTable }: SchemaPageProps) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [dataset.id, dataset.schemaMeta]);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,7 +70,7 @@ export function SchemaPage({ selectedTable }: SchemaPageProps) {
     setError(null);
     (async () => {
       try {
-        const res = await previewTable(activeMeta.name, 50);
+        const res = await previewTable(activeMeta.name, 100, dataset.id);
         if (!cancelled) {
           setPreview(res);
         }
@@ -85,27 +88,32 @@ export function SchemaPage({ selectedTable }: SchemaPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [activeMeta.name]);
+  }, [activeMeta.name, dataset.id]);
 
   return (
     <div className="page-scroll">
       <div className="page-container schema-page-container">
         <header className="schema-hero">
-          <div>
-            <span className="hero-eyebrow">
-              <Database size={14} aria-hidden="true" />
-              Modelo relacional · SQLite
-            </span>
-            <h1 className="theory-page-title">Esquema de la Base de Datos</h1>
-            <p className="theory-page-lead">
-              Base de datos unificada de E-commerce y Empresa con{' '}
-              <strong>{DATABASE_SCHEMA_META.length} tablas</strong> conectadas
-              mediante llaves primarias y foráneas. Selecciona cualquier tabla
-              para inspeccionar sus columnas y datos reales.
-            </p>
+          <div className="schema-hero-top">
+            <div>
+              <span className="hero-eyebrow">
+                <Database size={14} aria-hidden="true" />
+                Modelo relacional · {dataset.name}
+              </span>
+              <h1 className="theory-page-title">Esquema de la Base de Datos</h1>
+              <p className="theory-page-lead">
+                {dataset.description} Selecciona cualquier tabla para
+                inspeccionar sus columnas y sus 100 registros.
+              </p>
+            </div>
+            <DatasetSwitcher
+              activeDatasetId={dataset.id}
+              datasetProgress={datasetProgress}
+              onSelect={onSelectDataset}
+            />
           </div>
           <div className="rel-strip" aria-label="Relaciones entre tablas">
-            {RELATIONSHIPS.map((rel, idx) => (
+            {dataset.relationships.map((rel, idx) => (
               <span key={idx} className="rel-pill">
                 <code>{rel.from}</code>
                 <ArrowRight size={11} aria-hidden="true" />
@@ -118,13 +126,17 @@ export function SchemaPage({ selectedTable }: SchemaPageProps) {
 
         <div className="schema-grid">
           <div className="schema-cards-col" aria-label="Lista de tablas">
-            {DATABASE_SCHEMA_META.map((table) => {
+            {dataset.schemaMeta.map((table) => {
               const isSelected = table.name === activeMeta.name;
               const count = rowCounts[table.name];
               return (
                 <a
                   key={table.name}
-                  href={buildHash({ page: 'esquema', tableName: table.name })}
+                  href={buildHash({
+                    page: 'esquema',
+                    datasetId: dataset.id,
+                    tableName: table.name,
+                  })}
                   className={`schema-explorer-card ${
                     isSelected ? 'is-selected' : ''
                   }`}
@@ -203,7 +215,7 @@ export function SchemaPage({ selectedTable }: SchemaPageProps) {
             </div>
 
             <div className="schema-sql-snippet">
-              <code>SELECT * FROM {activeMeta.name} LIMIT 50;</code>
+              <code>SELECT * FROM {activeMeta.name} LIMIT 100;</code>
             </div>
 
             <div className="schema-preview-body">
@@ -219,7 +231,7 @@ export function SchemaPage({ selectedTable }: SchemaPageProps) {
               ) : preview ? (
                 <SqlDataTable
                   result={preview}
-                  caption={`Datos de la tabla ${activeMeta.name}`}
+                  caption={`Datos de la tabla ${activeMeta.name} (${dataset.shortName})`}
                   maxHeight="620px"
                 />
               ) : null}

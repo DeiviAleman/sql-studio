@@ -1,46 +1,53 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ALL_EXERCISES,
-  CURRICULUM,
+  MODULES,
   getExerciseById,
   getModuleForExercise,
 } from '../data/curriculum';
-import { ALLOWED_TABLE_NAMES } from '../data/database';
+import {
+  DEFAULT_DATASET_ID,
+  getDatasetById,
+  isValidDatasetId,
+} from '../data/datasets';
+import type { DatasetId } from '../types/curriculum';
 
 export type AppRoute =
   | { page: 'ruta' }
   | { page: 'teoria'; moduleId: string }
   | { page: 'practica'; exerciseId: string }
-  | { page: 'esquema'; tableName: string };
+  | { page: 'esquema'; datasetId: DatasetId; tableName: string };
 
-const VALID_MODULE_IDS = new Set(CURRICULUM.map((m) => m.id));
+const VALID_MODULE_IDS = new Set(MODULES.map((m) => m.id));
 const VALID_EXERCISE_IDS = new Set(ALL_EXERCISES.map((ex) => ex.id));
-const DEFAULT_TABLE_NAME = 'productos';
 
 function getFallbackModuleId(fallbackExerciseId: string): string {
-  return (
-    getModuleForExercise(fallbackExerciseId)?.id ?? CURRICULUM[0].id
-  );
+  return getModuleForExercise(fallbackExerciseId)?.id ?? MODULES[0].id;
 }
 
-export function parseHash(hash: string, fallbackExerciseId: string): AppRoute {
+export function parseHash(
+  hash: string,
+  fallbackExerciseId: string,
+  fallbackDatasetId: DatasetId = DEFAULT_DATASET_ID
+): AppRoute {
   const cleaned = hash.replace(/^#\/?/, '').trim();
   if (!cleaned || cleaned === 'ruta') {
     return { page: 'ruta' };
   }
 
-  const [section, param] = cleaned.split('/').map((part) => {
+  const parts = cleaned.split('/').map((part) => {
     try {
       return decodeURIComponent(part);
     } catch {
       return part;
     }
   });
+  const [section, param1, param2] = parts;
 
   if (section === 'teoria') {
     const moduleId =
-      param && VALID_MODULE_IDS.has(param)
-        ? param
+      param1 && VALID_MODULE_IDS.has(param1)
+        ? param1
         : getFallbackModuleId(fallbackExerciseId);
     return { page: 'teoria', moduleId };
   }
@@ -50,14 +57,33 @@ export function parseHash(hash: string, fallbackExerciseId: string): AppRoute {
       ? fallbackExerciseId
       : ALL_EXERCISES[0].id;
     const exerciseId =
-      param && VALID_EXERCISE_IDS.has(param) ? param : safeFallback;
+      param1 && VALID_EXERCISE_IDS.has(param1) ? param1 : safeFallback;
     return { page: 'practica', exerciseId };
   }
 
   if (section === 'esquema') {
-    const tableName =
-      param && ALLOWED_TABLE_NAMES.has(param) ? param : DEFAULT_TABLE_NAME;
-    return { page: 'esquema', tableName };
+    const safeDatasetId = isValidDatasetId(fallbackDatasetId)
+      ? fallbackDatasetId
+      : DEFAULT_DATASET_ID;
+
+    // New format: #/esquema/:datasetId/:tableName
+    if (isValidDatasetId(param1)) {
+      const ds = getDatasetById(param1);
+      const tableName =
+        param2 && ds.allowedTableNames.has(param2) ? param2 : ds.defaultTable;
+      return { page: 'esquema', datasetId: param1, tableName };
+    }
+
+    // Backwards-compatible legacy format: #/esquema/:tableName
+    const ds = getDatasetById(safeDatasetId);
+    if (param1 && ds.allowedTableNames.has(param1)) {
+      return { page: 'esquema', datasetId: safeDatasetId, tableName: param1 };
+    }
+    return {
+      page: 'esquema',
+      datasetId: safeDatasetId,
+      tableName: ds.defaultTable,
+    };
   }
 
   return { page: 'ruta' };
@@ -72,7 +98,7 @@ export function buildHash(route: AppRoute): string {
     case 'practica':
       return `#/practica/${encodeURIComponent(route.exerciseId)}`;
     case 'esquema':
-      return `#/esquema/${encodeURIComponent(route.tableName)}`;
+      return `#/esquema/${encodeURIComponent(route.datasetId)}/${encodeURIComponent(route.tableName)}`;
   }
 }
 
@@ -81,7 +107,7 @@ function getDocumentTitle(route: AppRoute): string {
     case 'ruta':
       return 'SQL Studio — Ruta de aprendizaje';
     case 'teoria': {
-      const mod = CURRICULUM.find((m) => m.id === route.moduleId);
+      const mod = MODULES.find((m) => m.id === route.moduleId);
       return mod
         ? `Teoría: ${mod.shortTitle} — SQL Studio`
         : 'Teoría — SQL Studio';
@@ -92,25 +118,32 @@ function getDocumentTitle(route: AppRoute): string {
         ? `${ex.order}. ${ex.title} — SQL Studio`
         : 'Práctica — SQL Studio';
     }
-    case 'esquema':
-      return `Esquema: ${route.tableName} — SQL Studio`;
+    case 'esquema': {
+      const ds = getDatasetById(route.datasetId);
+      return `Esquema (${ds.shortName}): ${route.tableName} — SQL Studio`;
+    }
   }
 }
 
-export function useHashRoute(fallbackExerciseId: string) {
+export function useHashRoute(
+  fallbackExerciseId: string,
+  fallbackDatasetId: DatasetId
+) {
   const [route, setRoute] = useState<AppRoute>(() =>
     typeof window !== 'undefined'
-      ? parseHash(window.location.hash, fallbackExerciseId)
+      ? parseHash(window.location.hash, fallbackExerciseId, fallbackDatasetId)
       : { page: 'ruta' }
   );
 
   useEffect(() => {
     const handleHashChange = () => {
-      setRoute(parseHash(window.location.hash, fallbackExerciseId));
+      setRoute(
+        parseHash(window.location.hash, fallbackExerciseId, fallbackDatasetId)
+      );
     };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [fallbackExerciseId]);
+  }, [fallbackExerciseId, fallbackDatasetId]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {

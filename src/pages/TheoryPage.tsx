@@ -10,11 +10,17 @@ import {
   Play,
   Rows3,
 } from 'lucide-react';
+import { DatasetSwitcher } from '../components/DatasetSwitcher';
 import { SqlDataTable } from '../components/SqlDataTable';
-import { CURRICULUM } from '../data/curriculum';
+import {
+  MODULES,
+  getExercisesForModuleAndDataset,
+  getTheorySectionsForModuleAndDataset,
+} from '../data/curriculum';
+import { getDatasetById } from '../data/datasets';
 import { runQuery } from '../engine/sqlEngine';
 import { buildHash } from '../hooks/useHashRoute';
-import type { Difficulty, QueryResult } from '../types/curriculum';
+import type { DatasetId, Difficulty, QueryResult } from '../types/curriculum';
 
 const DIFFICULTY_LABEL: Record<Difficulty, string> = {
   basico: 'Básico',
@@ -30,25 +36,34 @@ interface InlineResult {
 
 interface TheoryPageProps {
   moduleId: string;
+  activeDatasetId: DatasetId;
+  datasetProgress: Record<DatasetId, { completed: number; total: number }>;
   completedSet: Set<string>;
   moduleProgress: Record<string, { completed: number; total: number }>;
+  onSelectDataset: (datasetId: DatasetId) => void;
   onOpenExampleInPractice: (exerciseId: string, sql: string) => void;
 }
 
 export function TheoryPage({
   moduleId,
+  activeDatasetId,
+  datasetProgress,
   completedSet,
   moduleProgress,
+  onSelectDataset,
   onOpenExampleInPractice,
 }: TheoryPageProps) {
   const modIndex = Math.max(
     0,
-    CURRICULUM.findIndex((m) => m.id === moduleId)
+    MODULES.findIndex((m) => m.id === moduleId)
   );
-  const mod = CURRICULUM[modIndex];
-  const prevMod = modIndex > 0 ? CURRICULUM[modIndex - 1] : null;
-  const nextMod =
-    modIndex < CURRICULUM.length - 1 ? CURRICULUM[modIndex + 1] : null;
+  const mod = MODULES[modIndex];
+  const prevMod = modIndex > 0 ? MODULES[modIndex - 1] : null;
+  const nextMod = modIndex < MODULES.length - 1 ? MODULES[modIndex + 1] : null;
+
+  const activeDataset = getDatasetById(activeDatasetId);
+  const sections = getTheorySectionsForModuleAndDataset(mod.id, activeDatasetId);
+  const modExercises = getExercisesForModuleAndDataset(mod.id, activeDatasetId);
 
   const [inlineResults, setInlineResults] = useState<
     Record<string, InlineResult>
@@ -56,7 +71,7 @@ export function TheoryPage({
 
   useEffect(() => {
     setInlineResults({});
-  }, [mod.id]);
+  }, [mod.id, activeDatasetId]);
 
   const handleRunInline = async (key: string, sql: string) => {
     setInlineResults((prev) => ({
@@ -64,7 +79,7 @@ export function TheoryPage({
       [key]: { loading: true },
     }));
     try {
-      const result = await runQuery(sql);
+      const result = await runQuery(sql, activeDatasetId);
       setInlineResults((prev) => ({
         ...prev,
         [key]: { loading: false, result },
@@ -80,7 +95,7 @@ export function TheoryPage({
     }
   };
 
-  const firstExercise = mod.exercises[0];
+  const firstExercise = modExercises[0];
 
   return (
     <div className="page-scroll">
@@ -88,11 +103,11 @@ export function TheoryPage({
         <aside className="theory-sidebar" aria-label="Módulos de teoría">
           <div className="theory-sidebar-title">Módulos</div>
           <nav className="theory-mod-list">
-            {CURRICULUM.map((item) => {
+            {MODULES.map((item) => {
               const isActive = item.id === mod.id;
               const prog = moduleProgress[item.id] ?? {
                 completed: 0,
-                total: item.exercises.length,
+                total: 0,
               };
               const isDone = prog.completed === prog.total && prog.total > 0;
               return (
@@ -121,7 +136,8 @@ export function TheoryPage({
           <header className="theory-article-header">
             <div className="exercise-meta-row">
               <span className="module-crumb">
-                Módulo {mod.number} de {CURRICULUM.length} · Guía teórica
+                Módulo {mod.number} de {MODULES.length} · Ejemplos en{' '}
+                {activeDataset.shortName}
               </span>
               <span className={`diff-badge diff-${mod.difficulty}`}>
                 {DIFFICULTY_LABEL[mod.difficulty]}
@@ -129,23 +145,30 @@ export function TheoryPage({
             </div>
             <h1 className="theory-page-title">{mod.title}</h1>
             <p className="theory-page-lead">{mod.summary}</p>
-            <div className="theory-header-cta">
-              <a
-                href={buildHash({
-                  page: 'practica',
-                  exerciseId: firstExercise.id,
-                })}
-                className="btn-primary btn-sm"
-              >
-                <Code2 size={15} />
-                <span>Practicar este módulo</span>
-                <ArrowRight size={14} />
-              </a>
+            <div className="theory-header-controls">
+              <DatasetSwitcher
+                activeDatasetId={activeDatasetId}
+                datasetProgress={datasetProgress}
+                onSelect={onSelectDataset}
+              />
+              {firstExercise && (
+                <a
+                  href={buildHash({
+                    page: 'practica',
+                    exerciseId: firstExercise.id,
+                  })}
+                  className="btn-primary btn-sm"
+                >
+                  <Code2 size={15} />
+                  <span>Practicar en {activeDataset.shortName}</span>
+                  <ArrowRight size={14} />
+                </a>
+              )}
             </div>
           </header>
 
           <div className="theory-sections-stack">
-            {mod.theory.map((section, sIdx) => (
+            {sections.map((section, sIdx) => (
               <section key={sIdx} className="theory-card-section">
                 <h2 className="theory-subheading-lg">{section.title}</h2>
                 {section.paragraphs.map((p, pIdx) => (
@@ -164,8 +187,13 @@ export function TheoryPage({
 
                 {section.examples.length > 0 && (
                   <div className="theory-examples-grid">
+                    {section.examplesSourceDataset && (
+                      <div className="fallback-note">
+                        Mostrando ejemplos de {section.examplesSourceDataset}.
+                      </div>
+                    )}
                     {section.examples.map((ex, eIdx) => {
-                      const key = `${mod.id}-${sIdx}-${eIdx}`;
+                      const key = `${activeDatasetId}-${mod.id}-${sIdx}-${eIdx}`;
                       const state = inlineResults[key];
 
                       return (
@@ -191,19 +219,21 @@ export function TheoryPage({
                                     : 'Ejecutar aquí'}
                                 </span>
                               </button>
-                              <button
-                                type="button"
-                                className="btn-secondary btn-xs"
-                                onClick={() =>
-                                  onOpenExampleInPractice(
-                                    firstExercise.id,
-                                    ex.sql
-                                  )
-                                }
-                              >
-                                <Code2 size={12} />
-                                <span>Abrir en Práctica</span>
-                              </button>
+                              {firstExercise && (
+                                <button
+                                  type="button"
+                                  className="btn-secondary btn-xs"
+                                  onClick={() =>
+                                    onOpenExampleInPractice(
+                                      firstExercise.id,
+                                      ex.sql
+                                    )
+                                  }
+                                >
+                                  <Code2 size={12} />
+                                  <span>Abrir en Práctica</span>
+                                </button>
+                              )}
                             </div>
                           </div>
 
@@ -257,15 +287,15 @@ export function TheoryPage({
           <section className="theory-exercises-box">
             <div className="theory-exercises-header">
               <h2 className="theory-subheading">
-                Ejercicios de este módulo
+                Ejercicios de este módulo · {activeDataset.shortName}
               </h2>
               <span className="module-crumb">
-                {mod.exercises.filter((e) => completedSet.has(e.id)).length} /{' '}
-                {mod.exercises.length} resueltos
+                {modExercises.filter((e) => completedSet.has(e.id)).length} /{' '}
+                {modExercises.length} resueltos
               </span>
             </div>
             <div className="theory-ex-grid">
-              {mod.exercises.map((ex) => {
+              {modExercises.map((ex) => {
                 const done = completedSet.has(ex.id);
                 return (
                   <a
@@ -326,16 +356,18 @@ export function TheoryPage({
                 <ArrowRight size={15} />
               </a>
             ) : (
-              <a
-                href={buildHash({
-                  page: 'practica',
-                  exerciseId: firstExercise.id,
-                })}
-                className="btn-primary btn-sm"
-              >
-                <span>Ir a la práctica</span>
-                <ArrowRight size={15} />
-              </a>
+              firstExercise && (
+                <a
+                  href={buildHash({
+                    page: 'practica',
+                    exerciseId: firstExercise.id,
+                  })}
+                  className="btn-primary btn-sm"
+                >
+                  <span>Ir a la práctica</span>
+                  <ArrowRight size={15} />
+                </a>
+              )
             )}
           </footer>
         </article>

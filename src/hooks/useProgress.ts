@@ -1,15 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ALL_EXERCISES, CURRICULUM } from '../data/curriculum';
-import type { ProgressState } from '../types/curriculum';
+import {
+  ALL_EXERCISES,
+  MODULES,
+  getExercisesForDataset,
+} from '../data/curriculum';
+import {
+  DATASETS,
+  DEFAULT_DATASET_ID,
+  isValidDatasetId,
+} from '../data/datasets';
+import type { DatasetId, ProgressState } from '../types/curriculum';
 
 const STORAGE_KEY = 'sql-studio-progress-v1';
-const DEFAULT_EXERCISE_ID = ALL_EXERCISES[0].id;
+const DEFAULT_EXERCISE_ID = getExercisesForDataset(DEFAULT_DATASET_ID)[0].id;
 
 function createInitialState(): ProgressState {
   return {
     completedIds: [],
     drafts: {},
     currentExerciseId: DEFAULT_EXERCISE_ID,
+    activeDatasetId: DEFAULT_DATASET_ID,
     theme: 'dark',
   };
 }
@@ -30,6 +40,9 @@ function loadState(): ProgressState {
       validIds.has(parsed.currentExerciseId)
         ? parsed.currentExerciseId
         : DEFAULT_EXERCISE_ID;
+    const activeDatasetId = isValidDatasetId(parsed.activeDatasetId)
+      ? parsed.activeDatasetId
+      : DEFAULT_DATASET_ID;
     const theme =
       parsed.theme === 'light' || parsed.theme === 'dark'
         ? parsed.theme
@@ -38,6 +51,7 @@ function loadState(): ProgressState {
       completedIds,
       drafts,
       currentExerciseId,
+      activeDatasetId,
       theme,
     };
   } catch {
@@ -61,11 +75,10 @@ export function useProgress() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignorar si localStorage no está disponible (modo privado / cuota llena)
+      // Ignore storage errors
     }
   }, [state]);
 
-  // Sync theme changes across tabs
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY || !e.newValue) return;
@@ -89,16 +102,34 @@ export function useProgress() {
     [state.completedIds]
   );
 
-  const moduleProgress = useMemo(() => {
-    const map: Record<string, { completed: number; total: number }> = {};
-    for (const mod of CURRICULUM) {
-      map[mod.id] = {
-        completed: mod.exercises.filter((ex) => completedSet.has(ex.id)).length,
-        total: mod.exercises.length,
+  const datasetProgress = useMemo(() => {
+    const map: Record<DatasetId, { completed: number; total: number }> = {
+      ecommerce: { completed: 0, total: 0 },
+      streaming: { completed: 0, total: 0 },
+      hospital: { completed: 0, total: 0 },
+    };
+    for (const ds of DATASETS) {
+      const items = getExercisesForDataset(ds.id);
+      map[ds.id] = {
+        completed: items.filter((ex) => completedSet.has(ex.id)).length,
+        total: items.length,
       };
     }
     return map;
   }, [completedSet]);
+
+  const moduleProgress = useMemo(() => {
+    const items = getExercisesForDataset(state.activeDatasetId);
+    const map: Record<string, { completed: number; total: number }> = {};
+    for (const mod of MODULES) {
+      const modExercises = items.filter((ex) => ex.moduleId === mod.id);
+      map[mod.id] = {
+        completed: modExercises.filter((ex) => completedSet.has(ex.id)).length,
+        total: modExercises.length,
+      };
+    }
+    return map;
+  }, [completedSet, state.activeDatasetId]);
 
   const markCompleted = useCallback((exerciseId: string) => {
     setState((prev) => {
@@ -143,6 +174,14 @@ export function useProgress() {
     );
   }, []);
 
+  const setActiveDatasetId = useCallback((datasetId: DatasetId) => {
+    setState((prev) =>
+      prev.activeDatasetId === datasetId
+        ? prev
+        : { ...prev, activeDatasetId: datasetId }
+    );
+  }, []);
+
   const toggleTheme = useCallback(() => {
     setState((prev) => ({
       ...prev,
@@ -154,19 +193,26 @@ export function useProgress() {
     setState((prev) => ({
       ...createInitialState(),
       theme: prev.theme,
+      activeDatasetId: prev.activeDatasetId,
     }));
   }, []);
+
+  const activeDsProgress = datasetProgress[state.activeDatasetId];
 
   return {
     state,
     completedSet,
-    completedCount: state.completedIds.length,
-    totalCount: ALL_EXERCISES.length,
+    completedCount: activeDsProgress.completed,
+    totalCount: activeDsProgress.total,
+    totalCompletedCount: state.completedIds.length,
+    totalExerciseCount: ALL_EXERCISES.length,
+    datasetProgress,
     moduleProgress,
     markCompleted,
     saveDraft,
     resetDraft,
     setCurrentExerciseId,
+    setActiveDatasetId,
     toggleTheme,
     resetAllProgress,
   };

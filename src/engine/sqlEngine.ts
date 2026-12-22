@@ -1,8 +1,9 @@
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
-import { ALLOWED_TABLE_NAMES, SEED_SQL } from '../data/database';
-import type { QueryResult } from '../types/curriculum';
+import { DEFAULT_DATASET_ID, getDatasetById } from '../data/datasets';
+import type { DatasetId, QueryResult } from '../types/curriculum';
 
 let sqlJsPromise: Promise<SqlJsStatic> | null = null;
+const snapshotCache = new Map<DatasetId, Uint8Array>();
 
 function nowMs(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -24,10 +25,30 @@ export function getSqlJs(): Promise<SqlJsStatic> {
   return sqlJsPromise;
 }
 
-export async function createFreshDatabase(): Promise<Database> {
+async function getDatasetSnapshot(datasetId: DatasetId): Promise<Uint8Array> {
+  const cached = snapshotCache.get(datasetId);
+  if (cached) return cached;
+
   const SQL = await getSqlJs();
-  const db = new SQL.Database();
-  db.run(SEED_SQL);
+  const dataset = getDatasetById(datasetId);
+  const seedDb = new SQL.Database();
+  try {
+    seedDb.run(dataset.buildSeedSql());
+    const exported = seedDb.export();
+    snapshotCache.set(datasetId, exported);
+    return exported;
+  } finally {
+    seedDb.close();
+  }
+}
+
+export async function createFreshDatabase(
+  datasetId: DatasetId = DEFAULT_DATASET_ID
+): Promise<Database> {
+  const SQL = await getSqlJs();
+  const snapshot = await getDatasetSnapshot(datasetId);
+  const db = new SQL.Database(snapshot);
+  db.run('PRAGMA foreign_keys = ON;');
   return db;
 }
 
@@ -88,12 +109,15 @@ export function hasExecutableSql(sql: string): boolean {
   return withoutComments.length > 0;
 }
 
-export async function runQuery(sql: string): Promise<QueryResult> {
+export async function runQuery(
+  sql: string,
+  datasetId: DatasetId = DEFAULT_DATASET_ID
+): Promise<QueryResult> {
   if (!hasExecutableSql(sql)) {
     throw new Error('Escribe una consulta SQL antes de ejecutar.');
   }
 
-  const db = await createFreshDatabase();
+  const db = await createFreshDatabase(datasetId);
   try {
     const start = nowMs();
     const sets = db.exec(sql);
@@ -123,11 +147,15 @@ export async function runQuery(sql: string): Promise<QueryResult> {
 
 export async function previewTable(
   tableName: string,
-  limit = 20
+  limit = 20,
+  datasetId: DatasetId = DEFAULT_DATASET_ID
 ): Promise<QueryResult> {
-  if (!ALLOWED_TABLE_NAMES.has(tableName)) {
-    throw new Error(`La tabla "${tableName}" no existe en el esquema.`);
+  const dataset = getDatasetById(datasetId);
+  if (!dataset.allowedTableNames.has(tableName)) {
+    throw new Error(
+      `La tabla "${tableName}" no existe en la base de datos "${dataset.shortName}".`
+    );
   }
-  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
-  return runQuery(`SELECT * FROM "${tableName}" LIMIT ${safeLimit};`);
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+  return runQuery(`SELECT * FROM "${tableName}" LIMIT ${safeLimit};`, datasetId);
 }
