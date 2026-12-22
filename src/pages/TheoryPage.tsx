@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  BookmarkCheck,
   CheckCircle2,
   Circle,
   Clock,
   Code2,
+  Lightbulb,
   Play,
   Rows3,
 } from 'lucide-react';
@@ -182,6 +185,52 @@ export function TheoryPage({
                     <pre className="code-block syntax-note">
                       <code>{section.syntaxNote}</code>
                     </pre>
+                  </div>
+                )}
+
+                {section.keyPoints && section.keyPoints.length > 0 && (
+                  <div className="theory-keypoints-box">
+                    <div className="theory-box-title">
+                      <BookmarkCheck size={15} aria-hidden="true" />
+                      <span>Puntos clave</span>
+                    </div>
+                    <dl className="theory-keypoints-list">
+                      {section.keyPoints.map((kp, kpIdx) => (
+                        <div key={kpIdx} className="theory-keypoint-item">
+                          <dt>{kp.label}</dt>
+                          <dd>{kp.detail}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                )}
+
+                {section.commonMistakes &&
+                  section.commonMistakes.length > 0 && (
+                    <div className="theory-mistakes-box">
+                      <div className="theory-box-title is-warning">
+                        <AlertTriangle size={15} aria-hidden="true" />
+                        <span>Errores frecuentes</span>
+                      </div>
+                      <ul className="theory-mistakes-list">
+                        {section.commonMistakes.map((mistake, mIdx) => (
+                          <li key={mIdx}>{mistake}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {section.tip && (
+                  <div className="theory-tip-box">
+                    <Lightbulb
+                      size={16}
+                      className="theory-tip-icon"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <span className="theory-tip-label">Consejo práctico: </span>
+                      <span>{section.tip}</span>
+                    </div>
                   </div>
                 )}
 

@@ -28,10 +28,18 @@ export interface TheoryExample {
   sql: string;
 }
 
+export interface TheoryKeyPoint {
+  label: string;
+  detail: string;
+}
+
 export interface TheoryConceptSection {
   title: string;
   paragraphs: string[];
   syntaxNote?: string;
+  keyPoints?: TheoryKeyPoint[];
+  commonMistakes?: string[];
+  tip?: string;
 }
 
 export interface TheorySection extends TheoryConceptSection {
